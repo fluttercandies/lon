@@ -1,8 +1,8 @@
 {
   "name": "lon",
   "displayName": "LON",
-  "description": "Syntax highlighting and language configuration for Language Object Notation (LON v1).",
-  "version": "0.1.0",
+  "description": "Syntax highlighting and language configuration for Language Object Notation (LON v2).",
+  "version": "2.0.0",
   "publisher": "iota9star",
   "license": "BSD-3-Clause",
   "engines": {

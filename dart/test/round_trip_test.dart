@@ -107,28 +107,34 @@ void main() {
           final value = <Object?>[
             <String, Object?>{'id': 1, 'payload': left.value},
             <String, Object?>{'id': 2, 'payload': right.value},
+            <String, Object?>{'id': 3, 'payload': left.value},
           ];
           final reason = '${left.key} -> ${right.key}';
           final encoded = _expectAllRoundTripInvariants(
             value,
             reason: reason,
           );
-          final leftIsObject = left.value is Map<Object?, Object?>;
-          final rightIsObject = right.value is Map<Object?, Object?>;
-          if (leftIsObject != rightIsObject) {
-            expect(encoded, startsWith('[{'), reason: reason);
-          }
+          expect(_hasTopLevelTable(encoded), isTrue, reason: reason);
         }
       }
     });
 
-    test('selects tables only for recursively uniform record structures', () {
+    test('selects tables for qualifying uniform and semi-uniform records', () {
       final cases = <({String name, Object? value, bool usesTable})>[
         (
-          name: 'same keys and order',
+          name: 'two uniform rows stay explicit',
           value: <Object?>[
             <String, Object?>{'a': 1, 'b': 2, 'c': 3},
             <String, Object?>{'a': 4, 'b': 5, 'c': 6},
+          ],
+          usesTable: false,
+        ),
+        (
+          name: 'three uniform rows with same keys and order',
+          value: <Object?>[
+            <String, Object?>{'a': 1, 'b': 2, 'c': 3},
+            <String, Object?>{'a': 4, 'b': 5, 'c': 6},
+            <String, Object?>{'a': 7, 'b': 8, 'c': 9},
           ],
           usesTable: true,
         ),
@@ -137,24 +143,18 @@ void main() {
           value: <Object?>[
             <String, Object?>{'a': 1, 'b': 2, 'c': 3},
             <String, Object?>{'b': 4, 'a': 5, 'c': 6},
+            <String, Object?>{'a': 7, 'b': 8, 'c': 9},
           ],
           usesTable: false,
         ),
         (
-          name: 'missing key',
+          name: 'shared two-key prefix with optional trailing key',
           value: <Object?>[
             <String, Object?>{'a': 1, 'b': 2, 'c': 3},
             <String, Object?>{'a': 4, 'b': 5},
+            <String, Object?>{'a': 7, 'b': 8, 'd': 9},
           ],
-          usesTable: false,
-        ),
-        (
-          name: 'extra key',
-          value: <Object?>[
-            <String, Object?>{'a': 1, 'b': 2},
-            <String, Object?>{'a': 3, 'b': 4, 'c': 5},
-          ],
-          usesTable: false,
+          usesTable: true,
         ),
         (
           name: 'recursively uniform nested objects',
@@ -169,11 +169,16 @@ void main() {
               'meta': <String, Object?>{'x': 5, 'y': 6},
               'ok': false,
             },
+            <String, Object?>{
+              'id': 7,
+              'meta': <String, Object?>{'x': 8, 'y': 9},
+              'ok': true,
+            },
           ],
           usesTable: true,
         ),
         (
-          name: 'different nested keys',
+          name: 'varying nested object shapes stay as leaf cells in table',
           value: <Object?>[
             <String, Object?>{
               'id': 1,
@@ -183,36 +188,24 @@ void main() {
               'id': 4,
               'meta': <String, Object?>{'x': 5, 'z': 6},
             },
-          ],
-          usesTable: false,
-        ),
-        (
-          name: 'different nested key order',
-          value: <Object?>[
             <String, Object?>{
-              'id': 1,
-              'meta': <String, Object?>{'x': 2, 'y': 3},
-            },
-            <String, Object?>{
-              'id': 4,
-              'meta': <String, Object?>{'y': 5, 'x': 6},
+              'id': 7,
+              'meta': <String, Object?>{'y': 8, 'x': 9},
             },
           ],
-          usesTable: false,
+          usesTable: true,
         ),
         (
-          name: 'empty versus non-empty nested object',
+          name: 'empty versus non-empty nested object stays leaf in table',
           value: <Object?>[
-            <String, Object?>{
-              'id': 1,
-              'meta': <String, Object?>{},
-            },
+            <String, Object?>{'id': 1, 'meta': <String, Object?>{}},
             <String, Object?>{
               'id': 2,
-              'meta': <String, Object?>{'x': 3},
+              'meta': <String, Object?>{'x': 3}
             },
+            <String, Object?>{'id': 3, 'meta': <String, Object?>{}},
           ],
-          usesTable: false,
+          usesTable: true,
         ),
         (
           name: 'varying array cells remain table values',
@@ -229,15 +222,20 @@ void main() {
               ],
               'kind': 'nested',
             },
+            <String, Object?>{
+              'id': 3,
+              'payload': <Object?>[],
+              'kind': 'empty',
+            },
           ],
           usesTable: true,
         ),
         (
           name: 'record and non-record mixture',
           value: <Object?>[
-            <String, Object?>{'a': 1},
+            <String, Object?>{'a': 1, 'b': 2},
             2,
-            <String, Object?>{'a': 3},
+            <String, Object?>{'a': 3, 'b': 4},
           ],
           usesTable: false,
         ),
@@ -258,9 +256,11 @@ void main() {
 
     test('preserves nested duplicate record keys and order in text APIs', () {
       const uniform = '[{"a":1,"a":2,"meta":{"x":3}},'
-          '{"a":4,"a":5,"meta":{"x":6}}]';
+          '{"a":4,"a":5,"meta":{"x":6}},'
+          '{"a":7,"a":8,"meta":{"x":9}}]';
       const reordered = '[{"a":1,"a":2,"meta":{"x":3}},'
-          '{"a":4,"meta":{"x":6},"a":5}]';
+          '{"a":4,"meta":{"x":6},"a":5},'
+          '{"a":7,"a":8,"meta":{"x":9}}]';
 
       final uniformLon = _expectJsonTextRoundTrip(uniform);
       final reorderedLon = _expectJsonTextRoundTrip(reordered);
@@ -419,6 +419,22 @@ String _expectAllRoundTripInvariants(
     textEncoded,
     reason: _invariantReason(reason, 'canonical LON is idempotent'),
   );
+  if (!codec.pretty && codec.maxDepth >= 512) {
+    final prettyCodec = LonCodec(
+      useTables: codec.useTables,
+      pretty: true,
+      maxDepth: codec.maxDepth,
+      maxExpandedElements: codec.maxExpandedElements,
+      maxInputCodeUnits: codec.maxInputCodeUnits,
+      maxOutputCodeUnits: codec.maxOutputCodeUnits,
+    );
+    final prettyEncoded = prettyCodec.encodeJson(sourceJson);
+    expect(
+      codec.decodeJson(prettyEncoded),
+      decodedJson,
+      reason: _invariantReason(reason, 'pretty LON round-trip'),
+    );
+  }
   return textEncoded;
 }
 
@@ -688,6 +704,10 @@ const _strings = <String>[
   '1e',
   '0x10',
   '1_000',
+  '.',
+  ':8080',
+  'foo:',
+  'a|b',
   'a\u0000b',
   'a\u0085b',
   'line\u2028break',

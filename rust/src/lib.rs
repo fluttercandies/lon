@@ -1,21 +1,21 @@
-//! Lossless JSON codec for [Language Object Notation (LON) v1], a compact and
+//! Lossless JSON codec for [Language Object Notation (LON) v2], a compact and
 //! canonical text encoding of the JSON data model designed for AI-first data
 //! exchange. LON keeps familiar JSON delimiters, removes unnecessary quotes
-//! and commas, and factors repeated record keys into visible
-//! `[SCHEMA;ROW;ROW]` tables.
+//! and commas, and factors repeated record keys into braced
+//! `[{SCHEMA};ROW;ROW;ROW]` tables.
 //!
-//! [Language Object Notation (LON) v1]: https://github.com/fluttercandies/lon/blob/main/spec/lon-v1.md
+//! [Language Object Notation (LON) v2]: https://github.com/fluttercandies/lon/blob/main/spec/lon-v2.md
 //!
 //! The text-to-text functions are the lossless core: they preserve
 //! object-member order, duplicate members, string code units (including
 //! escaped lone surrogates), and number lexemes.
 //!
 //! ```
-//! let lon = lon::json_to_lon(r#"{"users":[{"id":1,"name":"Ada"},{"id":2,"name":"Bob"}]}"#).unwrap();
-//! assert_eq!(lon, "{users:[id name;1 Ada;2 Bob]}");
+//! let lon = lon::json_to_lon(r#"{"users":[{"id":1,"name":"Ada"},{"id":2,"name":"Bob"},{"id":3,"name":"Lin"}]}"#).unwrap();
+//! assert_eq!(lon, "{users:[{id name};1 Ada;2 Bob;3 Lin]}");
 //! assert_eq!(
 //!     lon::lon_to_json(&lon).unwrap(),
-//!     r#"{"users":[{"id":1,"name":"Ada"},{"id":2,"name":"Bob"}]}"#,
+//!     r#"{"users":[{"id":1,"name":"Ada"},{"id":2,"name":"Bob"},{"id":3,"name":"Lin"}]}"#,
 //! );
 //! ```
 //!
@@ -26,9 +26,9 @@
 //! ```
 //! use serde_json::json;
 //!
-//! let value = lon::LonCodec::new().decode("[id name;1 Ada;2 Bob]").unwrap();
-//! assert_eq!(value, json!([{"id": 1, "name": "Ada"}, {"id": 2, "name": "Bob"}]));
-//! assert_eq!(lon::LonCodec::new().encode(&value).unwrap(), "[id name;1 Ada;2 Bob]");
+//! let value = lon::LonCodec::new().decode("[{id name};1 Ada;2 Bob;3 Lin]").unwrap();
+//! assert_eq!(value, json!([{"id": 1, "name": "Ada"}, {"id": 2, "name": "Bob"}, {"id": 3, "name": "Lin"}]));
+//! assert_eq!(lon::LonCodec::new().encode(&value).unwrap(), "[{id name};1 Ada;2 Bob;3 Lin]");
 //! ```
 
 mod error;
@@ -53,14 +53,14 @@ use serde::de::DeserializeOwned;
 use serde::Serialize;
 
 /// The normative Language Object Notation version implemented by this crate.
-pub const LON_FORMAT_VERSION: u32 = 1;
+pub const LON_FORMAT_VERSION: u32 = 2;
 
 /// Default limits, identical to the Dart reference codec.
 const DEFAULT_MAX_DEPTH: usize = 512;
 const DEFAULT_MAX_EXPANDED_ELEMENTS: usize = 1_000_000;
 const DEFAULT_MAX_CODE_UNITS: usize = 64 * 1024 * 1024;
 
-/// Configurable LON v1 codec with the reference defaults.
+/// Configurable LON v2 codec with the reference defaults.
 ///
 /// Limits are `usize`, so a negative limit is unrepresentable at the type
 /// level; the Dart codec's `RangeError` for negative limits has no Rust
@@ -108,20 +108,21 @@ impl LonCodec {
         self
     }
 
-    /// Renders encoded LON across lines, indented two spaces per nesting
-    /// depth: every object member, table row, and container-array element
-    /// occupies its own line between the container's brackets, while table
-    /// rows and scalar arrays stay inline. Also selects standard
-    /// two-space-indented JSON from [`LonCodec::lon_to_json`]. Both outputs
-    /// decode to exactly the same values as the compact forms.
+    /// Renders encoded LON across lines, indented two spaces per nesting depth:
+    /// structured objects expand across lines while compact flat nested objects
+    /// stay inline, multiline record tables omit trailing semicolons, and
+    /// container-valued arrays place one element per line. Table rows and
+    /// scalar arrays stay inline. Also selects standard two-space-indented
+    /// JSON from [`LonCodec::lon_to_json`]. Both outputs decode to exactly the
+    /// same values as the compact forms.
     ///
     /// ```
     /// let pretty = lon::LonCodec::new().pretty(true);
     /// assert_eq!(
     ///     pretty
-    ///         .json_to_lon(r#"{"users":[{"id":1,"name":"Ada"},{"id":2,"name":"Bob"}]}"#)
+    ///         .json_to_lon(r#"{"users":[{"id":1,"name":"Ada"},{"id":2,"name":"Bob"},{"id":3,"name":"Lin"}]}"#)
     ///         .unwrap(),
-    ///     "{\n  users: [\n    id name;\n    1 Ada;\n    2 Bob\n  ]\n}",
+    ///     "{\n  users: [\n    {id name}\n    1 Ada\n    2 Bob\n    3 Lin\n  ]\n}",
     /// );
     /// ```
     pub const fn pretty(mut self, pretty: bool) -> Self {
@@ -178,10 +179,11 @@ impl LonCodec {
     /// let users = vec![
     ///     User { id: 1, name: "Ada".into() },
     ///     User { id: 2, name: "Bob".into() },
+    ///     User { id: 3, name: "Lin".into() },
     /// ];
     /// assert_eq!(
     ///     lon::LonCodec::new().to_string(&users).unwrap(),
-    ///     "[id name;1 Ada;2 Bob]",
+    ///     "[{id name};1 Ada;2 Bob;3 Lin]",
     /// );
     /// ```
     pub fn to_string<T: ?Sized + Serialize>(&self, value: &T) -> Result<String, LonError> {

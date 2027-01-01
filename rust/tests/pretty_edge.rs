@@ -8,12 +8,12 @@ fn pretty() -> LonCodec {
 }
 
 #[test]
-fn empty_containers_stay_inline_at_deep_nesting() {
+fn empty_and_small_flat_nested_objects_stay_inline_while_root_expands() {
     assert_eq!(
         pretty()
             .json_to_lon(r#"{"o":{"e":{},"a":[]},"m":{"x":1}}"#)
             .unwrap(),
-        "{\n  o: {\n    e: {}\n    a: []\n  }\n  m: {\n    x: 1\n  }\n}",
+        "{\n  o: {e:{} a:[]}\n  m: {x:1}\n}",
     );
     assert_eq!(
         pretty().json_to_lon(r#"{"e":{},"l":[]}"#).unwrap(),
@@ -27,6 +27,60 @@ fn empty_containers_stay_inline_at_deep_nesting() {
         pretty().json_to_lon(r#"{"a":[[],[{}]]}"#).unwrap(),
         "{\n  a: [\n    [],\n    [\n      {}\n    ]\n  ]\n}",
     );
+    assert_eq!(
+        pretty()
+            .json_to_lon(r#"{"env":{"a":1,"b":2,"c":3,"d":4,"e":5,"f":6,"g":7}}"#)
+            .unwrap(),
+        "{\n  env: {\n    a: 1\n    b: 2\n    c: 3\n    d: 4\n    e: 5\n    f: 6\n    g: 7\n  }\n}",
+    );
+    let exact_100 = "x".repeat(94);
+    assert_eq!(
+        pretty()
+            .json_to_lon(&format!(r#"{{"cfg":{{"key":"{exact_100}"}}}}"#))
+            .unwrap(),
+        format!("{{\n  cfg: {{key:{exact_100}}}\n}}"),
+    );
+    let over_100 = "x".repeat(95);
+    assert_eq!(
+        pretty()
+            .json_to_lon(&format!(r#"{{"cfg":{{"key":"{over_100}"}}}}"#))
+            .unwrap(),
+        format!("{{\n  cfg: {{\n    key: {over_100}\n  }}\n}}"),
+    );
+    let cjk_100 = format!("aaa{}", "简".repeat(31));
+    assert_eq!(
+        pretty()
+            .json_to_lon(&format!(r#"{{"cfg":{{"k":"{cjk_100}"}}}}"#))
+            .unwrap(),
+        format!("{{\n  cfg: {{k:{cjk_100}}}\n}}"),
+    );
+    let cjk_101 = format!("aaaa{}", "简".repeat(31));
+    assert_eq!(
+        pretty()
+            .json_to_lon(&format!(r#"{{"cfg":{{"k":"{cjk_101}"}}}}"#))
+            .unwrap(),
+        format!("{{\n  cfg: {{\n    k: {cjk_101}\n  }}\n}}"),
+    );
+    assert_eq!(
+        pretty()
+            .json_to_lon(r#"{"m":{"a":[1,2,3,4,5,6]}}"#)
+            .unwrap(),
+        "{\n  m: {a:[1,2,3,4,5,6]}\n}",
+    );
+    assert_eq!(
+        pretty()
+            .json_to_lon(r#"{"m":{"a":[1,2,3,4,5,6,7]}}"#)
+            .unwrap(),
+        "{\n  m: {\n    a: [1,2,3,4,5,6,7]\n  }\n}",
+    );
+    assert_eq!(
+        lon_to_json("[\n  {a b}\n\n  1 2   \n  \t \n  3 4  \n\n]").unwrap(),
+        r#"[{"a":1,"b":2},{"a":3,"b":4}]"#,
+    );
+    assert_eq!(
+        lon_to_json("[{a b}\u{2028}1 2\u{2029}3 4\u{0085}5 6]").unwrap(),
+        r#"[{"a":1,"b":2},{"a":3,"b":4},{"a":5,"b":6}]"#,
+    );
 }
 
 #[test]
@@ -35,7 +89,7 @@ fn pure_scalar_arrays_stay_on_one_line_in_multiline_contexts() {
         pretty()
             .json_to_lon(r#"{"row":[1,2,3],"next":[{"a":1}]}"#)
             .unwrap(),
-        "{\n  row: [1,2,3]\n  next: [\n    {\n      a: 1\n    }\n  ]\n}",
+        "{\n  row: [1,2,3]\n  next: [\n    {a:1}\n  ]\n}",
     );
     assert_eq!(
         pretty()
@@ -50,10 +104,10 @@ fn nested_table_inside_a_multiline_array_keeps_cells_on_one_row() {
     assert_eq!(
         pretty()
             .json_to_lon(
-                r#"{"outer":{"rows":[[{"s":"x","q":1},{"s":"y","q":2}],{"k":"v"}],"z":1}}"#,
+                r#"{"outer":{"rows":[[{"s":"x","q":1},{"s":"y","q":2},{"s":"z","q":3}],{"k":"v"}],"z":1}}"#,
             )
             .unwrap(),
-        "{\n  outer: {\n    rows: [\n      [\n        s q;\n        x 1;\n        \"y\" 2\n      ],\n      {\n        k: v\n      }\n    ]\n    z: 1\n  }\n}",
+        "{\n  outer: {\n    rows: [\n      [\n        {s q}\n        x 1\n        \"y\" 2\n        z 3\n      ],\n      {k:v}\n    ]\n    z: 1\n  }\n}",
     );
 }
 
@@ -62,20 +116,22 @@ fn table_cells_holding_nested_tables_render_inline() {
     assert_eq!(
         pretty()
             .json_to_lon(
-                r#"{"o":[{"id":1,"items":[{"s":"x","q":2},{"s":"y","q":1},{"s":"z","q":3}]},{"id":2,"items":[{"s":"w","q":4},{"s":"v","q":5},{"s":"u","q":6}]}]}"#,
+                r#"{"o":[{"id":1,"items":[{"s":"x","q":2},{"s":"y","q":1},{"s":"z","q":3}]},{"id":2,"items":[{"s":"w","q":4},{"s":"v","q":5},{"s":"u","q":6}]},{"id":3,"items":[]}]}"#,
             )
             .unwrap(),
-        "{\n  o: [\n    id items;\n    1 [s q;x 2;\"y\" 1;z 3];\n    2 [s q;w 4;v 5;u 6]\n  ]\n}",
+        "{\n  o: [\n    {id items}\n    1 [{s q};x 2;\"y\" 1;z 3]\n    2 [{s q};w 4;v 5;u 6]\n    3 []\n  ]\n}",
     );
 }
 
 #[test]
-fn object_inside_a_table_cell_renders_inline() {
+fn nested_object_tuples_inside_a_pretty_table_render_inline() {
     assert_eq!(
         pretty()
-            .json_to_lon(r#"[{"id":1,"payload":{"a":{"b":2}}},{"id":2,"payload":{"a":{"b":3}}}]"#,)
+            .json_to_lon(
+                r#"[{"id":1,"payload":{"a":{"b":2}}},{"id":2,"payload":{"a":{"b":3}}},{"id":3,"payload":{"a":{"b":4}}}]"#,
+            )
             .unwrap(),
-        "[\n  id payload{a{b}};\n  1 2;\n  2 3\n]",
+        "[\n  {id payload(a(b))}\n  1 ((2))\n  2 ((3))\n  3 ((4))\n]",
     );
 }
 
@@ -87,7 +143,7 @@ fn pretty_decode_emits_two_space_indented_json_at_every_depth() {
     assert_eq!(codec.lon_to_json("null").unwrap(), "null");
     assert_eq!(codec.lon_to_json("\"a\"").unwrap(), "\"a\"");
     assert_eq!(
-        codec.lon_to_json("[a b;1 2;3 4]").unwrap(),
+        codec.lon_to_json("[{a b};1 2;3 4]").unwrap(),
         "[\n  {\n    \"a\": 1,\n    \"b\": 2\n  },\n  {\n    \"a\": 3,\n    \"b\": 4\n  }\n]",
     );
     assert_eq!(
@@ -95,7 +151,7 @@ fn pretty_decode_emits_two_space_indented_json_at_every_depth() {
         "{\n  \"a\": [\n    1,\n    2\n  ],\n  \"b\": {}\n}",
     );
     assert_eq!(
-        codec.lon_to_json("[[a b;1 2;3 4]]").unwrap(),
+        codec.lon_to_json("[[{a b};1 2;3 4]]").unwrap(),
         "[\n  [\n    {\n      \"a\": 1,\n      \"b\": 2\n    },\n    {\n      \"a\": 3,\n      \"b\": 4\n    }\n  ]\n]",
     );
 }
@@ -103,7 +159,7 @@ fn pretty_decode_emits_two_space_indented_json_at_every_depth() {
 #[test]
 fn pretty_output_decodes_to_the_same_values_as_compact_output() {
     let codec = pretty();
-    let source = r#"{"outer":{"rows":[[{"s":"x","q":1},{"s":"y","q":2}],{"k":"v"}],"z":1},"empty":{"o":{},"a":[]},"scalars":[1,2.5,"x"],"t":[{"a":1,"b":{"c":2}},{"a":3,"b":{"c":4}}]}"#;
+    let source = r#"{"outer":{"rows":[[{"s":"x","q":1},{"s":"y","q":2},{"s":"z","q":3}],{"k":"v"}],"z":1},"empty":{"o":{},"a":[]},"scalars":[1,2.5,"x"],"t":[{"a":1,"b":{"c":2}},{"a":3,"b":{"c":4}},{"a":5,"b":{"c":6},"d":7}]}"#;
     let compact_lon = json_to_lon(source).unwrap();
     let pretty_lon = codec.json_to_lon(source).unwrap();
 
@@ -111,12 +167,10 @@ fn pretty_output_decodes_to_the_same_values_as_compact_output() {
         lon_to_json(&pretty_lon).unwrap(),
         lon_to_json(&compact_lon).unwrap()
     );
-    // Canonical LON re-encoded from pretty output is byte-identical.
     assert_eq!(
         json_to_lon(&lon_to_json(&pretty_lon).unwrap()).unwrap(),
         compact_lon
     );
-    // The pretty codec re-encodes to the identical pretty text (idempotent).
     assert_eq!(
         codec
             .json_to_lon(&lon_to_json(&pretty_lon).unwrap())
@@ -143,10 +197,8 @@ fn lon_whitespace_members_parse_identically_to_a_plain_space() {
         );
     }
 
-    // A multiline pretty document re-parses to the same value with any mix of
-    // TAB, CRLF, and Unicode whitespace substituted for spaces.
     let mixed_pretty =
-        "{\n\touter:\u{a0}{\r\n  rows:\u{2028}[\n    a\u{3000}b;\n    1\u{202f}2;\n    3\u{2007}4\n  ]\n}\n}";
+        "{\n\touter:\u{a0}{\r\n  rows:\u{2028}[\n    {a\u{3000}b}\n    1\u{202f}2\n    3\u{2007}4\n  ]\n}\n}";
     assert_eq!(
         LonCodec::new().decode(mixed_pretty).unwrap(),
         json!({"outer": {"rows": [{"a": 1, "b": 2}, {"a": 3, "b": 4}]}}),

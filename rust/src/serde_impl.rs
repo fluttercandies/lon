@@ -406,11 +406,10 @@ impl ser::SerializeMap for MapState<'_> {
         Ok(())
     }
 
-    fn end(mut self) -> Result<Node, LonError> {
+    fn end(self) -> Result<Node, LonError> {
         if self.key.is_some() {
             return Err(invalid("serialize_value missing for the last map key"));
         }
-        self.members.shrink_to_fit();
         Ok(Node::Object(self.members))
     }
 }
@@ -423,11 +422,15 @@ impl ser::SerializeStruct for MapState<'_> {
         key: &'static str,
         value: &T,
     ) -> Result<(), LonError> {
-        ser::SerializeMap::serialize_key(self, key)?;
-        ser::SerializeMap::serialize_value(self, value)
+        let value = self.ser.child(value)?;
+        self.members.push(Member {
+            key: units_from_str(key),
+            value,
+        });
+        Ok(())
     }
     fn end(self) -> Result<Node, LonError> {
-        ser::SerializeMap::end(self)
+        Ok(Node::Object(self.members))
     }
 }
 

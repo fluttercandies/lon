@@ -2,6 +2,36 @@
 //! whitespace rules shared by the parser and the writer (port of
 //! `lon_syntax.dart`).
 
+const FLAG_HORIZ_WS: u8 = 1 << 0; // ' ', '\t'
+const FLAG_LINE_BREAK: u8 = 1 << 1; // '\n', '\v', '\f', '\r'
+const FLAG_WHITESPACE: u8 = FLAG_HORIZ_WS | FLAG_LINE_BREAK;
+const FLAG_DELIM: u8 = 1 << 2; // whitespace or () , ; [ ] { }
+const FLAG_BARE_BAD: u8 = 1 << 3; // control < 0x20, 0x7F, '"', '\', or delim
+
+/// 256-byte ASCII lookup table; non-ASCII entries (`>= 0x80`) are zero.
+const ASCII_FLAGS: [u8; 256] = {
+    let mut table = [0u8; 256];
+    let mut code = 0usize;
+    while code < 128 {
+        let mut flags = 0u8;
+        if code == 0x20 || code == 0x09 {
+            flags |= FLAG_HORIZ_WS | FLAG_DELIM | FLAG_BARE_BAD;
+        } else if code >= 0x0A && code <= 0x0D {
+            flags |= FLAG_LINE_BREAK | FLAG_DELIM | FLAG_BARE_BAD;
+        } else if code < 0x20 || code == 0x7F || code == 0x22 || code == 0x5C {
+            flags |= FLAG_BARE_BAD;
+        } else if matches!(
+            code as u8,
+            b'(' | b')' | b',' | b';' | b'[' | b']' | b'{' | b'}'
+        ) {
+            flags |= FLAG_DELIM | FLAG_BARE_BAD;
+        }
+        table[code] = flags;
+        code += 1;
+    }
+    table
+};
+
 /// Code points that must appear as a `\uXXXX` escape inside any quoted
 /// string: controls, invisible separators, directional marks, and noncharacters.
 pub(crate) fn requires_visibility_escape(rune: u32) -> bool {
@@ -29,39 +59,69 @@ pub(crate) fn requires_visibility_escape(rune: u32) -> bool {
         )
 }
 
-/// The Unicode whitespace set that separates LON tokens.
-pub(crate) fn is_lon_whitespace(code: u32) -> bool {
-    (0x09..=0x0D).contains(&code)
-        || (0x2000..=0x200A).contains(&code)
-        || matches!(
-            code,
-            0x20 | 0x85 | 0xA0 | 0x1680 | 0x2028 | 0x2029 | 0x202F | 0x205F | 0x3000
-        )
+/// Line-break subset of LON whitespace.
+#[inline]
+pub(crate) fn is_lon_line_break(code: u32) -> bool {
+    if code < 0x80 {
+        return (ASCII_FLAGS[code as usize] & FLAG_LINE_BREAK) != 0;
+    }
+    matches!(code, 0x85 | 0x2028 | 0x2029)
 }
 
-/// Code points that terminate a bare LON token: whitespace plus the reserved
-/// punctuation `(`, `)`, `,`, `:`, `;`, `[`, `]`, `{`, `|`, `}`.
-pub(crate) fn is_lon_token_delimiter(code: u32) -> bool {
-    is_lon_whitespace(code)
+/// Horizontal subset of LON whitespace (exact complement of `is_lon_line_break`
+/// within `is_lon_whitespace`).
+#[inline]
+pub(crate) fn is_lon_horizontal_whitespace(code: u32) -> bool {
+    if code < 0x80 {
+        return (ASCII_FLAGS[code as usize] & FLAG_HORIZ_WS) != 0;
+    }
+    (0x2000..=0x200A).contains(&code) || matches!(code, 0xA0 | 0x1680 | 0x202F | 0x205F | 0x3000)
+}
+
+/// The Unicode whitespace set that separates LON tokens.
+#[inline]
+pub(crate) fn is_lon_whitespace(code: u32) -> bool {
+    if code < 0x80 {
+        return (ASCII_FLAGS[code as usize] & FLAG_WHITESPACE) != 0;
+    }
+    (0x2000..=0x200A).contains(&code)
         || matches!(
             code,
-            0x28 | 0x29 | 0x2C | 0x3A | 0x3B | 0x5B | 0x5D | 0x7B | 0x7C | 0x7D
+            0x85 | 0xA0 | 0x1680 | 0x2028 | 0x2029 | 0x202F | 0x205F | 0x3000
         )
 }
 
 /// ASCII whitespace bytes (0x09..=0x0D and 0x20), the only ASCII members of
 /// the LON whitespace set.
+#[inline]
 pub(crate) fn is_ascii_lon_whitespace(byte: u8) -> bool {
-    byte == b' ' || (0x09..=0x0D).contains(&byte)
+    (ASCII_FLAGS[byte as usize] & FLAG_WHITESPACE) != 0
+}
+
+/// ASCII horizontal whitespace bytes (` ` and `\t`).
+#[inline]
+pub(crate) fn is_ascii_lon_horizontal_whitespace(byte: u8) -> bool {
+    (ASCII_FLAGS[byte as usize] & FLAG_HORIZ_WS) != 0
+}
+
+/// ASCII line-break bytes (`\n`, `\v`, `\f`, `\r`).
+#[inline]
+pub(crate) fn is_ascii_lon_line_break(byte: u8) -> bool {
+    (ASCII_FLAGS[byte as usize] & FLAG_LINE_BREAK) != 0
 }
 
 /// ASCII bytes that terminate a bare LON token. Every non-ASCII delimiter is
 /// Unicode whitespace, so the byte fast path only needs this set.
+#[inline]
 pub(crate) fn is_ascii_lon_delimiter(byte: u8) -> bool {
-    matches!(
-        byte,
-        b' ' | b'\t'..=b'\r' | b'(' | b')' | b',' | b':' | b';' | b'[' | b']' | b'{' | b'|' | b'}'
-    )
+    (ASCII_FLAGS[byte as usize] & FLAG_DELIM) != 0
+}
+
+/// ASCII bytes that may never appear inside a bare token (controls, DEL, `"`,
+/// `\`, whitespace, and structural delimiters).
+#[inline]
+pub(crate) fn is_ascii_bare_forbidden(byte: u8) -> bool {
+    (ASCII_FLAGS[byte as usize] & FLAG_BARE_BAD) != 0
 }
 
 /// Tokens matching JSON number syntax, which parse as numbers instead of strings.
@@ -97,7 +157,7 @@ pub(crate) fn is_json_number_token(token: &str) -> bool {
 }
 
 /// Tokens that stay quoted because a model could confuse them with a literal,
-/// a number, or a non-finite float spelling.
+/// a number, standalone punctuation, or a non-finite float spelling.
 ///
 /// Pure-ASCII tokens (the common case) never fold outside ASCII, so the whole
 /// check runs over bytes without the `to_lowercase` allocation.
@@ -113,24 +173,41 @@ pub(crate) fn is_reserved_lon_token(token: &str) -> bool {
     }
 }
 
-/// The longest reserved literal spelling ("undefined").
-const LONGEST_RESERVED_LITERAL: usize = 9;
-/// The longest non-finite spelling with sign and dot (".infinity" is 9, a
-/// sign plus dot plus "infinity" is 10).
-const LONGEST_NON_FINITE: usize = 10;
-
+#[inline]
 pub(crate) fn is_reserved_ascii_bytes(bytes: &[u8]) -> bool {
-    if bytes.len() <= LONGEST_RESERVED_LITERAL {
-        for literal in AMBIGUOUS_LITERALS {
-            if bytes.eq_ignore_ascii_case(literal.as_bytes()) {
-                return true;
-            }
-        }
+    if bytes.is_empty() {
+        return false;
     }
-    if bytes.len() <= LONGEST_NON_FINITE && is_non_finite_ascii(bytes) {
+    if is_ambiguous_ascii_literal(bytes) {
         return true;
     }
-    is_numeric_like(bytes)
+    match bytes[0] {
+        b'0'..=b'9' => is_numeric_like(bytes),
+        b'+' | b'-' | b'.' => is_non_finite_ascii(bytes) || is_numeric_like(bytes),
+        b'n' | b'N' | b'i' | b'I' => is_non_finite_ascii(bytes),
+        _ => false,
+    }
+}
+
+#[inline]
+fn is_ambiguous_ascii_literal(bytes: &[u8]) -> bool {
+    match bytes.len() {
+        1 => matches!(bytes[0], b'n' | b'N' | b'y' | b'Y' | b'~' | b'.'),
+        2 => bytes.eq_ignore_ascii_case(b"no") || bytes.eq_ignore_ascii_case(b"on"),
+        3 => {
+            bytes.eq_ignore_ascii_case(b"nil")
+                || bytes.eq_ignore_ascii_case(b"yes")
+                || bytes.eq_ignore_ascii_case(b"off")
+        }
+        4 => {
+            bytes.eq_ignore_ascii_case(b"null")
+                || bytes.eq_ignore_ascii_case(b"none")
+                || bytes.eq_ignore_ascii_case(b"true")
+        }
+        5 => bytes.eq_ignore_ascii_case(b"false"),
+        9 => bytes.eq_ignore_ascii_case(b"undefined"),
+        _ => false,
+    }
 }
 
 fn is_non_finite_ascii(bytes: &[u8]) -> bool {
@@ -141,12 +218,14 @@ fn is_non_finite_ascii(bytes: &[u8]) -> bool {
     if body.first() == Some(&b'.') {
         body = &body[1..];
     }
-    body.eq_ignore_ascii_case(b"nan")
-        || body.eq_ignore_ascii_case(b"inf")
-        || body.eq_ignore_ascii_case(b"infinity")
+    match body.len() {
+        3 => body.eq_ignore_ascii_case(b"nan") || body.eq_ignore_ascii_case(b"inf"),
+        8 => body.eq_ignore_ascii_case(b"infinity"),
+        _ => false,
+    }
 }
 
-const AMBIGUOUS_LITERALS: [&str; 13] = [
+const AMBIGUOUS_LITERALS: [&str; 14] = [
     "null",
     "true",
     "false",
@@ -160,6 +239,7 @@ const AMBIGUOUS_LITERALS: [&str; 13] = [
     "y",
     "n",
     "~",
+    ".",
 ];
 
 fn is_non_finite_like(folded: &str) -> bool {
@@ -242,79 +322,71 @@ fn digit_or_underscore_run(bytes: &[u8], mut i: usize) -> usize {
 }
 
 /// Whether a bare token read from LON source text may stay unquoted as a
-/// string value (reserved tokens excluded).
+/// string value (internal colons allowed; edge colons and reserved tokens excluded).
 pub(crate) fn can_use_bare_lon_string(token: &str) -> bool {
-    bare_eligible_token(token) && !is_reserved_lon_token(token)
+    bare_eligible_token(token, true) && !is_reserved_lon_token(token)
 }
 
 /// Whether a bare token read from LON source text may stay unquoted as an
 /// object key or schema field name. Reserved spellings are allowed because the
-/// key context already fixes the value type.
+/// key context fixes the value type, while colons are forbidden everywhere.
 pub(crate) fn can_use_bare_lon_key(token: &str) -> bool {
-    bare_eligible_token(token)
+    bare_eligible_token(token, false)
 }
 
-fn is_bare_forbidden_code(code: u32) -> bool {
-    code == 0x22 || code == 0x5C || is_lon_token_delimiter(code)
-}
-
-fn bare_eligible_token(token: &str) -> bool {
-    if token.is_empty() {
+fn bare_eligible_token(token: &str, allow_internal_colon: bool) -> bool {
+    let bytes = token.as_bytes();
+    if bytes.is_empty() {
         return false;
     }
-    for (index, c) in token.char_indices() {
-        let code = c as u32;
-        if code < 0x80 {
-            // ASCII fast path: the ASCII visibility escapes are just the
-            // C0 controls and DEL, the forbidden quotes and backslashes
-            // join the delimiter set, and `'` is only rejected at the edges.
-            if code < 0x20
-                || code == 0x7F
-                || code == 0x22
-                || code == 0x5C
-                || is_ascii_lon_delimiter(code as u8)
-                || (code == 0x27 && (index == 0 || index + c.len_utf8() == token.len()))
-            {
-                return false;
-            }
-            continue;
-        }
-        if is_bare_forbidden_code(code)
-            || requires_visibility_escape(code)
-            || (code == 0x27 && (index == 0 || index + c.len_utf8() == token.len()))
-        {
-            return false;
-        }
-    }
-    true
-}
-
-pub(crate) fn bare_eligible_units(units: &[u16]) -> bool {
-    if units.is_empty() {
-        return false;
-    }
+    let last = bytes.len() - 1;
     let mut index = 0;
-    while index < units.len() {
-        let unit = units[index];
-        let at_edge = index == 0 || index == units.len() - 1;
-        if unit < 0x80 {
-            // ASCII fast path, mirroring `bare_eligible_token`.
-            if unit < 0x20
-                || unit == 0x7F
-                || unit == 0x22
-                || unit == 0x5C
-                || is_ascii_lon_delimiter(unit as u8)
-                || (unit == 0x27 && at_edge)
+    while index < bytes.len() {
+        let byte = bytes[index];
+        if byte < 0x80 {
+            if is_ascii_bare_forbidden(byte)
+                || (byte == b'\'' && (index == 0 || index == last))
+                || (byte == b':' && (!allow_internal_colon || index == 0 || index == last))
             {
                 return false;
             }
             index += 1;
             continue;
         }
-        if is_bare_forbidden_code(u32::from(unit))
-            || requires_visibility_escape(u32::from(unit))
-            || (unit == 0x27 && at_edge)
-        {
+        let c = token[index..]
+            .chars()
+            .next()
+            .expect("index is on a UTF-8 boundary");
+        let code = c as u32;
+        if is_lon_whitespace(code) || requires_visibility_escape(code) {
+            return false;
+        }
+        index += c.len_utf8();
+    }
+    true
+}
+
+pub(crate) fn bare_eligible_units(units: &[u16], allow_internal_colon: bool) -> bool {
+    if units.is_empty() {
+        return false;
+    }
+    let last = units.len() - 1;
+    let mut index = 0;
+    while index < units.len() {
+        let unit = units[index];
+        if unit < 0x80 {
+            let byte = unit as u8;
+            if is_ascii_bare_forbidden(byte)
+                || (byte == b'\'' && (index == 0 || index == last))
+                || (byte == b':' && (!allow_internal_colon || index == 0 || index == last))
+            {
+                return false;
+            }
+            index += 1;
+            continue;
+        }
+        let code = u32::from(unit);
+        if is_lon_whitespace(code) || requires_visibility_escape(code) {
             return false;
         }
         if (0xD800..=0xDBFF).contains(&unit) {
@@ -376,6 +448,7 @@ mod tests {
             "y",
             "N",
             "~",
+            ".",
             "NaN",
             "nan",
             "+Infinity",
@@ -402,7 +475,7 @@ mod tests {
             "123abc",
             "Ada",
             "e",
-            ".",
+            "..",
             "-",
             "1-2",
             "0x",
@@ -416,20 +489,34 @@ mod tests {
     #[test]
     fn bare_eligibility() {
         for token in [
-            "Ada", "don't", "O'Reilly", "users", "简体", "0", "null", "e\u{301}",
+            "Ada",
+            "don't",
+            "O'Reilly",
+            "users",
+            "简体",
+            "0",
+            "null",
+            "e\u{301}",
+            "a|b",
+            "https://lon.dev/docs",
+            "2026-08-02T12:30:00Z",
         ] {
-            assert!(bare_eligible_token(token), "{token:?}");
+            assert!(bare_eligible_token(token, true), "{token:?}");
         }
+        assert!(bare_eligible_token("a|b", false));
+        assert!(!bare_eligible_token("a:b", false));
         for token in [
             "",
             "'quoted'",
             "users'",
+            ":8080",
+            "foo:",
+            ":",
             "a b",
-            "a:b",
             "a;b",
             "a,b",
             "a(b",
-            "a|b",
+            "a)b",
             "a[b",
             "a{b",
             "a\"b",
@@ -438,7 +525,7 @@ mod tests {
             "a\u{0}b",
             "a\u{ad}b",
         ] {
-            assert!(!bare_eligible_token(token), "{token:?}");
+            assert!(!bare_eligible_token(token, true), "{token:?}");
         }
     }
 }

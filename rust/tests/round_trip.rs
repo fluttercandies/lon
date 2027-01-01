@@ -129,81 +129,73 @@ fn round_trips_every_ordered_dynamic_field_type_transition() {
             let value = json!([
                 {"id": 1, "payload": left},
                 {"id": 2, "payload": right},
+                {"id": 3, "payload": left},
             ]);
             let reason = format!("{left_name} -> {right_name}");
             let encoded = expect_all_round_trip(&value, &LonCodec::new(), &reason);
-            let left_is_object = matches!(left, Value::Object(_));
-            let right_is_object = matches!(right, Value::Object(_));
-            if left_is_object != right_is_object {
-                assert!(encoded.starts_with("[{"), "{reason}");
-            }
+            assert!(has_top_level_table(&encoded), "{reason}");
         }
     }
 }
 
 #[test]
-fn selects_tables_only_for_recursively_uniform_record_structures() {
+fn selects_tables_for_qualifying_uniform_and_semi_uniform_records() {
     let cases: Vec<(&str, Value, bool)> = vec![
         (
-            "same keys and order",
+            "two uniform rows stay explicit",
             json!([{"a": 1, "b": 2, "c": 3}, {"a": 4, "b": 5, "c": 6}]),
+            false,
+        ),
+        (
+            "three uniform rows with same keys and order",
+            json!([{"a": 1, "b": 2, "c": 3}, {"a": 4, "b": 5, "c": 6}, {"a": 7, "b": 8, "c": 9}]),
             true,
         ),
         (
             "same keys in different order",
-            json!([{"a": 1, "b": 2, "c": 3}, {"b": 4, "a": 5, "c": 6}]),
+            json!([{"a": 1, "b": 2, "c": 3}, {"b": 4, "a": 5, "c": 6}, {"a": 7, "b": 8, "c": 9}]),
             false,
         ),
         (
-            "missing key",
-            json!([{"a": 1, "b": 2, "c": 3}, {"a": 4, "b": 5}]),
-            false,
-        ),
-        (
-            "extra key",
-            json!([{"a": 1, "b": 2}, {"a": 3, "b": 4, "c": 5}]),
-            false,
+            "shared two-key prefix with optional trailing key",
+            json!([{"a": 1, "b": 2, "c": 3}, {"a": 4, "b": 5}, {"a": 7, "b": 8, "d": 9}]),
+            true,
         ),
         (
             "recursively uniform nested objects",
             json!([
                 {"id": 1, "meta": {"x": 2, "y": 3}, "ok": true},
                 {"id": 4, "meta": {"x": 5, "y": 6}, "ok": false},
+                {"id": 7, "meta": {"x": 8, "y": 9}, "ok": true},
             ]),
             true,
         ),
         (
-            "different nested keys",
+            "varying nested object shapes stay as leaf cells in table",
             json!([
                 {"id": 1, "meta": {"x": 2, "y": 3}},
                 {"id": 4, "meta": {"x": 5, "z": 6}},
+                {"id": 7, "meta": {"y": 8, "x": 9}},
             ]),
-            false,
+            true,
         ),
         (
-            "different nested key order",
-            json!([
-                {"id": 1, "meta": {"x": 2, "y": 3}},
-                {"id": 4, "meta": {"y": 5, "x": 6}},
-            ]),
-            false,
-        ),
-        (
-            "empty versus non-empty nested object",
-            json!([{"id": 1, "meta": {}}, {"id": 2, "meta": {"x": 3}}]),
-            false,
+            "empty versus non-empty nested object stays leaf in table",
+            json!([{"id": 1, "meta": {}}, {"id": 2, "meta": {"x": 3}}, {"id": 3, "meta": {}}]),
+            true,
         ),
         (
             "varying array cells remain table values",
             json!([
                 {"id": 1, "payload": [1], "kind": "short"},
                 {"id": 2, "payload": [{"x": 3}], "kind": "nested"},
+                {"id": 3, "payload": [], "kind": "empty"},
             ]),
             true,
         ),
         (
             "record and non-record mixture",
-            json!([{"a": 1}, 2, {"a": 3}]),
+            json!([{"a": 1, "b": 2}, 2, {"a": 3, "b": 4}]),
             false,
         ),
     ];
@@ -216,8 +208,8 @@ fn selects_tables_only_for_recursively_uniform_record_structures() {
 
 #[test]
 fn preserves_nested_duplicate_record_keys_and_order_in_text_apis() {
-    let uniform = r#"[{"a":1,"a":2,"meta":{"x":3}},{"a":4,"a":5,"meta":{"x":6}}]"#;
-    let reordered = r#"[{"a":1,"a":2,"meta":{"x":3}},{"a":4,"meta":{"x":6},"a":5}]"#;
+    let uniform = r#"[{"a":1,"a":2,"meta":{"x":3}},{"a":4,"a":5,"meta":{"x":6}},{"a":7,"a":8,"meta":{"x":9}}]"#;
+    let reordered = r#"[{"a":1,"a":2,"meta":{"x":3}},{"a":4,"meta":{"x":6},"a":5},{"a":7,"a":8,"meta":{"x":9}}]"#;
 
     let uniform_lon = expect_json_text_round_trip(uniform);
     let reordered_lon = expect_json_text_round_trip(reordered);
@@ -230,7 +222,7 @@ fn preserves_nested_duplicate_record_keys_and_order_in_text_apis() {
 fn rejects_every_truncation_of_complex_root_containers() {
     let sources = [
         json_to_lon(
-            r#"{"users":[{"id":1,"payload":{"items":[1,true,null,"x"]}},{"id":2,"payload":{"items":[2,false,null,"y"]}}]}"#,
+            r#"{"users":[{"id":1,"payload":{"items":[1,true,null,"x"]}},{"id":2,"payload":{"items":[2,false,null,"y"]}},{"id":3,"payload":{"items":[3,true,null,"z"]}}]}"#,
         )
         .unwrap(),
         json_to_lon(r#"[1,{"a":[2,3]},[4,{"b":5}]]"#).unwrap(),

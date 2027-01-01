@@ -125,11 +125,11 @@ void main() {
       try {
         jsonFile.writeAsBytesSync(
           utf8.encode(
-            '{"users":[{"id":1,"name":"Ada"},{"id":2,"name":"Bob"}]}',
+            '{"users":[{"id":1,"name":"Ada"},{"id":2,"name":"Bob"},{"id":3,"name":"Lin"}]}',
           ),
         );
         lonFile.writeAsBytesSync(
-          utf8.encode('{users:[id name;1 Ada;2 Bob]}'),
+          utf8.encode('{users:[{id name};1 Ada;2 Bob;3 Lin]}'),
         );
 
         final fileEncode = await lon(<String>['encode', jsonFile.path]);
@@ -137,11 +137,11 @@ void main() {
         final fileEncodeOut =
             await fileEncode.stdout.transform(utf8.decoder).join();
         expect(await fileEncode.exitCode, 0);
-        expect(fileEncodeOut, '{users:[id name;1 Ada;2 Bob]}\n');
+        expect(fileEncodeOut, '{users:[{id name};1 Ada;2 Bob;3 Lin]}\n');
 
         final stdinEncode = await lon(<String>['encode']);
         stdinEncode.stdin.write(
-          '{"users":[{"id":1,"name":"Ada"},{"id":2,"name":"Bob"}]}',
+          '{"users":[{"id":1,"name":"Ada"},{"id":2,"name":"Bob"},{"id":3,"name":"Lin"}]}',
         );
         await stdinEncode.stdin.close();
         final stdinEncodeOut =
@@ -156,11 +156,11 @@ void main() {
         expect(await fileDecode.exitCode, 0);
         expect(
           fileDecodeOut,
-          '{"users":[{"id":1,"name":"Ada"},{"id":2,"name":"Bob"}]}\n',
+          '{"users":[{"id":1,"name":"Ada"},{"id":2,"name":"Bob"},{"id":3,"name":"Lin"}]}\n',
         );
 
         final stdinDecode = await lon(<String>['decode']);
-        stdinDecode.stdin.write('{users:[id name;1 Ada;2 Bob]}');
+        stdinDecode.stdin.write('{users:[{id name};1 Ada;2 Bob;3 Lin]}');
         await stdinDecode.stdin.close();
         final stdinDecodeOut =
             await stdinDecode.stdout.transform(utf8.decoder).join();
@@ -202,7 +202,7 @@ void main() {
 
   group('check', () {
     test('exits 0 with no output for valid LON from stdin and file', () async {
-      const source = '{users:[id name;1 Ada;2 Bob]}';
+      const source = '{users:[{id name};1 Ada;2 Bob;3 Lin]}';
 
       final fromStdin = await lon(<String>['check']);
       fromStdin.stdin.write(source);

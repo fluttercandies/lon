@@ -1,16 +1,16 @@
 <h1 align="center">LON</h1>
 
 <p align="center">
-  <a href="https://github.com/fluttercandies/lon/blob/main/spec/lon-v1.md">
+  <a href="https://github.com/fluttercandies/lon/blob/main/spec/lon-v2.md">
     <img src="https://github.com/fluttercandies/lon/raw/main/assets/lon-logo.svg" alt="LON — compact, lossless, AI-first object notation" width="640">
   </a>
 </p>
 
 <p align="center">
-  <a href="https://pub.dev/packages/lon"><img alt="Package version 1.1.0" src="https://img.shields.io/badge/version-1.1.0-8B5CF6?style=flat-square"></a>
-  <a href="https://github.com/fluttercandies/lon/blob/main/spec/lon-v1.md"><img alt="LON format v1" src="https://img.shields.io/badge/format-LON_v1-22D3EE?style=flat-square"></a>
+  <a href="https://pub.dev/packages/lon"><img alt="Package version 2.0.0" src="https://img.shields.io/badge/version-2.0.0-8B5CF6?style=flat-square"></a>
+  <a href="https://github.com/fluttercandies/lon/blob/main/spec/lon-v2.md"><img alt="LON format v2" src="https://img.shields.io/badge/format-LON_v2-22D3EE?style=flat-square"></a>
   <a href="https://github.com/fluttercandies/lon/blob/main/dart/pubspec.yaml"><img alt="Dart SDK 3.3 or later" src="https://img.shields.io/badge/Dart-%5E3.3.0-0175C2?style=flat-square&amp;logo=dart&amp;logoColor=white"></a>
-  <a href="https://github.com/fluttercandies/lon/blob/main/spec/lon-v1.md"><img alt="Lossless JSON" src="https://img.shields.io/badge/JSON-lossless-2EA44F?style=flat-square&amp;logo=json&amp;logoColor=white"></a>
+  <a href="https://github.com/fluttercandies/lon/blob/main/spec/lon-v2.md"><img alt="Lossless JSON" src="https://img.shields.io/badge/JSON-lossless-2EA44F?style=flat-square&amp;logo=json&amp;logoColor=white"></a>
   <a href="https://github.com/fluttercandies/lon/blob/main/benchmark/results/token-efficiency.md"><img alt="o200k benchmark uses LON as baseline" src="https://img.shields.io/badge/o200k-LON_baseline-F59E0B?style=flat-square"></a>
   <a href="https://github.com/fluttercandies/lon"><img alt="GitHub repository" src="https://img.shields.io/badge/source-GitHub-181717?style=flat-square&amp;logo=github&amp;logoColor=white"></a>
 </p>
@@ -21,7 +21,7 @@
 
 Language Object Notation (LON) is a compact, canonical, and lossless text encoding of the JSON data model. It is designed for AI-first data exchange without making humans or models guess types, boundaries, schemas, or omitted structure.
 
-> Package version: `1.1.0` · Format version: `LON v1` · Dart SDK: `^3.3.0`
+> Package version: `2.0.0` · Format version: `LON v2` · Dart SDK: `^3.3.0`
 
 ## Why LON
 
@@ -43,15 +43,15 @@ JSON:
 Canonical LON:
 
 ```lon
-{users:[id name;1 Ada;2 Bob;3 Lin]}
+{users:[{id name};1 Ada;2 Bob;3 Lin]}
 ```
 
 The payload remains self-describing:
 
 - `[` and `]` remain the decoded array boundary.
-- `id name` is the visible record schema; the first `;` ends it.
-- Each later `;` starts another row whose width is validated against the schema.
-- Spaces separate fields without adding row parentheses or another delimiter.
+- `{id name}` is the braced record schema (distinguished from `{id:1}` in O(1) LL(2) lookahead).
+- Compact rows are separated by `;`; pretty rows use newlines without trailing `;`.
+- Nested uniform objects group into parenthesized tuples (`addr(city zip)` → `(London W1)`), and semi-uniform rows attach optional fields at the tail (`err:{code:500}`).
 
 For small or non-uniform data, LON stays close to JSON:
 
@@ -73,13 +73,14 @@ Objects retain braces and colons. Whitespace replaces object-member commas:
 {name:Ada age:37 active:true}
 ```
 
-Arrays retain brackets. Only arrays made entirely of safely bare strings use spaces:
+Arrays retain brackets. Non-empty arrays made entirely of safely bare strings, booleans, or `null` use single spaces:
 
 ```lon
 [Ada Bob Lin]
+[true false true null]
 ```
 
-All other arrays retain commas so mixed types and nested boundaries remain explicit:
+All other arrays retain commas so numeric, quoted-string, mixed-type, and nested boundaries remain explicit:
 
 ```lon
 [1,Ada,true,null]
@@ -113,16 +114,16 @@ The same rules apply to object member names and table-schema field names, includ
 
 ### Self-describing tables
 
-Uniform record arrays may use:
+Uniform and semi-uniform record arrays (3+ rows with 2+ leaf prefix fields) use:
 
 ```text
-[SCHEMA;ROW;ROW]
+[{SCHEMA};ROW;ROW;ROW]
 ```
 
-Example with a nested schema:
+Example with a nested tuple schema and row-tail extension:
 
 ```lon
-[id name addr{city zip} active;1 Ada London W1 true;2 Bob Paris "75001" false]
+[{id name addr(city zip) active};1 Ada (London W1) true;2 Bob (Paris "75001") false note:vip;3 Lin (Tokyo "100") true]
 ```
 
 Equivalent JSON:
@@ -130,21 +131,18 @@ Equivalent JSON:
 ```json
 [
   {"id":1,"name":"Ada","addr":{"city":"London","zip":"W1"},"active":true},
-  {"id":2,"name":"Bob","addr":{"city":"Paris","zip":"75001"},"active":false}
+  {"id":2,"name":"Bob","addr":{"city":"Paris","zip":"75001"},"active":false,"note":"vip"},
+  {"id":3,"name":"Lin","addr":{"city":"Tokyo","zip":"100"},"active":true}
 ]
 ```
 
-Schemas and tables require at least two leaf-value fields and two rows. Smaller records remain ordinary arrays because forms such as `[id;1;2]` and `[id name;1 Ada]` are easily mistaken for scalar arrays or objects without a format primer.
-
-Keyed objects and arrays with varying object-cell shapes stay explicit:
+Decoders accept any table with at least two rows and at least two leaf fields, separated by `;`, newlines, or `;\n`. Canonical encoding selects tables starting at three rows. Keyed objects stay explicit:
 
 ```lon
 {production:{region:eu-central-1 replicas:6 debug:false} staging:{region:eu-central-1 replicas:2 debug:true}}
 ```
 
-The outer brackets always decode to an array. A valid schema followed by `;` uniquely selects table grammar because ordinary arrays never use semicolons as separators. Spaces separate cells and later semicolons separate rows, so no count, row parentheses, or duplicate delimiter is needed. A complete-row deletion cannot be detected without a declared count; use a transport checksum or authenticated envelope when omission detection is required.
-
-See the normative [LON v1 specification](https://github.com/fluttercandies/lon/blob/main/spec/lon-v1.md) for the complete grammar and canonical table-selection rules.
+See the normative [LON v2 specification](https://github.com/fluttercandies/lon/blob/main/spec/lon-v2.md) for the complete grammar and canonical table-selection rules.
 
 ## Use from Dart
 
@@ -158,7 +156,7 @@ Or add the dependency directly:
 
 ```yaml
 dependencies:
-  lon: ^1.1.0
+  lon: ^2.0.0
 ```
 
 For local development, replace the hosted constraint with `path: /path/to/lon/dart`.
@@ -191,7 +189,7 @@ Pass `pretty: true` to `jsonToLon` or construct `LonCodec(pretty: true)` to rend
 
 ```dart
 print(jsonToLon(
-  '{"users":[{"id":1,"name":"Ada"},{"id":2,"name":"Bob"}]}',
+  '{"users":[{"id":1,"name":"Ada"},{"id":2,"name":"Bob"},{"id":3,"name":"Lin"}]}',
   pretty: true,
 ));
 ```
@@ -199,9 +197,10 @@ print(jsonToLon(
 ```lon
 {
   users: [
-    id name;
-    1 Ada;
+    {id name}
+    1 Ada
     2 Bob
+    3 Lin
   ]
 }
 ```
@@ -320,10 +319,10 @@ The reproducible benchmark compares LON, Compact JSON, TOON 4.1.0, YAML 2.9.0, a
 
 | Scope | LON | Compact JSON | TOON | YAML | Pretty JSON |
 |---|---:|---:|---:|---:|---:|
-| Small, 14 cases | **149** | 193 (+29.5%) | 186 (+24.8%) | 202 (+35.6%) | 347 (+132.9%) |
-| Medium, 8 cases | **3,964** | 5,516 (+39.2%) | 5,119 (+29.1%) | 7,526 (+89.9%) | 9,146 (+130.7%) |
-| Large, 5 cases | **79,694** | 107,636 (+35.1%) | 104,247 (+30.8%) | 134,543 (+68.8%) | 168,891 (+111.9%) |
-| All, 27 cases | **83,807** | 113,345 (+35.2%) | 109,552 (+30.7%) | 142,271 (+69.8%) | 178,384 (+112.9%) |
+| Small, 14 cases | **156** | 193 (+23.7%) | 186 (+19.2%) | 202 (+29.5%) | 347 (+122.4%) |
+| Medium, 8 cases | **3,695** | 5,516 (+49.3%) | 5,119 (+38.5%) | 7,526 (+103.7%) | 9,146 (+147.5%) |
+| Large, 5 cases | **67,401** | 107,636 (+59.7%) | 104,247 (+54.7%) | 134,543 (+99.6%) | 168,891 (+150.6%) |
+| All, 27 cases | **71,252** | 113,345 (+59.1%) | 109,552 (+53.8%) | 142,271 (+99.7%) | 178,384 (+150.4%) |
 
 A positive percentage means that format consumes more tokens than LON. LON is not forced to win every tiny payload: the report retains per-case ties and cases where TOON or YAML is smaller.
 
@@ -348,10 +347,10 @@ Token count is not a model-comprehension score. The benchmark measures payload c
 
 | Operation | small MB/s | medium MB/s | large MB/s |
 |---|---:|---:|---:|
-| `jsonToLon` | 37 | 68 | 81 |
-| `lonToJson` | 24 | 22 | 66 |
-| `lon.decode` | 54 | 57 | 137 |
-| `lon.encode` | 31 | 36 | 86 |
+| `jsonToLon` | 42 | 79 | 87 |
+| `lonToJson` | 28 | 25 | 72 |
+| `lon.decode` | 67 | 74 | 161 |
+| `lon.encode` | 35 | 42 | 93 |
 
 Throughput is reported against each operation's input size (`lon.encode` against its encoded output). Reproduce with `dart run tool/bench.dart`, or `dart compile exe tool/bench.dart` for the stable AOT numbers above.
 
@@ -380,7 +379,7 @@ dart test
 
 The suite includes:
 
-- [LON v1 conformance cases](https://github.com/fluttercandies/lon/blob/main/conformance/v1.json)
+- [LON v2 conformance cases](https://github.com/fluttercandies/lon/blob/main/conformance/v2.json)
 - deterministic generated round trips
 - JSONTestSuite valid, invalid, and implementation-defined inputs
 - Unicode and surrogate round trips
@@ -398,8 +397,8 @@ This package is the `dart/` directory of the LON monorepo; paths prefixed with `
 | `bin/lon.dart` | `lon encode` / `lon decode` / `lon check` CLI |
 | `../assets/` | Scalable LON logo and standalone mark |
 | `example/` | Runnable package example |
-| `../spec/lon-v1.md` | Normative format specification |
-| `../conformance/v1.json` | Cross-implementation conformance fixtures |
+| `../spec/lon-v2.md` | Normative format specification |
+| `../conformance/v2.json` | Cross-implementation conformance fixtures |
 | `../benchmark/` | Reproducible multi-format token benchmark |
 | `../.github/workflows/benchmark.yml` | Push-triggered benchmark CI |
 | `test/` | Unit, round-trip, security, and JSON conformance tests |

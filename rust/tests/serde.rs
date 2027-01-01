@@ -55,9 +55,13 @@ fn struct_vector_hits_record_table() {
             id: 2,
             name: "Bob".into(),
         },
+        User {
+            id: 3,
+            name: "Lin".into(),
+        },
     ];
     let encoded = lon::to_string(&users).unwrap();
-    assert_eq!(encoded, "[id name;1 Ada;2 Bob]");
+    assert_eq!(encoded, "[{id name};1 Ada;2 Bob;3 Lin]");
     assert_eq!(lon::from_str::<Vec<User>>(&encoded).unwrap(), users);
 }
 
@@ -79,13 +83,17 @@ fn nested_struct_round_trip() {
                 id: 8,
                 name: "Lin".into(),
             },
+            User {
+                id: 9,
+                name: "Ada".into(),
+            },
         ],
         tags: vec!["alpha".into(), "beta".into()],
     };
     let encoded = lon::to_string(&value).unwrap();
     assert_eq!(
         encoded,
-        "{config:{version:\"1.0\" debug:true retries:3 note:null} users:[id name;7 \"Grace Hopper\";8 Lin] tags:[alpha beta]}"
+        "{config:{version:\"1.0\" debug:true retries:3 note:null} users:[{id name};7 \"Grace Hopper\";8 Lin;9 Ada] tags:[alpha beta]}"
     );
     assert_eq!(lon::from_str::<Outer>(&encoded).unwrap(), value);
 }
@@ -137,8 +145,8 @@ fn newtype_unit_empty_and_tuple_structs() {
 
     let pair = Tuples(Point2 { x: 1, y: 2 }, Point2 { x: 3, y: 4 });
     let encoded = lon::to_string(&pair).unwrap();
-    // Uniform structs inside the tuple array hit the record-table form.
-    assert_eq!(encoded, "[x y;1 2;3 4]");
+    // Two-row record arrays stay explicit in LON v2.
+    assert_eq!(encoded, "[{x:1 y:2},{x:3 y:4}]");
     assert_eq!(lon::from_str::<Tuples>(&encoded).unwrap(), pair);
 }
 
@@ -237,7 +245,7 @@ struct Strict {
 #[test]
 fn error_paths() {
     // Truncated document.
-    assert!(lon::from_str::<Vec<User>>("[id name;1 Ada").is_err());
+    assert!(lon::from_str::<Vec<User>>("[{id name};1 Ada").is_err());
     // Type mismatch: string where a number is required.
     let error = lon::from_str::<Strict>("{only:Ada}").unwrap_err();
     assert!(error.message().contains("expected"));
@@ -303,9 +311,13 @@ fn pretty_output_round_trips() {
             id: 2,
             name: "Bob".into(),
         },
+        User {
+            id: 3,
+            name: "Lin".into(),
+        },
     ];
     let pretty = lon::to_string_pretty(&users).unwrap();
-    assert_eq!(pretty, "[\n  id name;\n  1 Ada;\n  2 Bob\n]");
+    assert_eq!(pretty, "[\n  {id name}\n  1 Ada\n  2 Bob\n  3 Lin\n]");
     assert_eq!(lon::from_str::<Vec<User>>(&pretty).unwrap(), users);
     // The compact and pretty forms decode to identical values.
     assert_eq!(
@@ -325,12 +337,19 @@ fn codec_options_apply_to_serde_path() {
             id: 2,
             name: "Bob".into(),
         },
+        User {
+            id: 3,
+            name: "Lin".into(),
+        },
     ];
     let without_tables = lon::LonCodec::new()
         .use_tables(false)
         .to_string(&users)
         .unwrap();
-    assert_eq!(without_tables, "[{id:1 name:Ada},{id:2 name:Bob}]");
+    assert_eq!(
+        without_tables,
+        "[{id:1 name:Ada},{id:2 name:Bob},{id:3 name:Lin}]"
+    );
 
     let depth_limited = lon::LonCodec::new().max_depth(0).to_string(&users);
     assert!(depth_limited.is_err());
@@ -356,11 +375,11 @@ fn maps_and_integer_keys() {
 
 #[test]
 fn serde_json_value_interop() {
-    let source = "{users:[id name;1 Ada;2 Bob]}";
+    let source = "{users:[{id name};1 Ada;2 Bob;3 Lin]}";
     let via_value: serde_json::Value = lon::from_str(source).unwrap();
     assert_eq!(
         via_value,
-        json!({"users": [{"id": 1, "name": "Ada"}, {"id": 2, "name": "Bob"}]})
+        json!({"users": [{"id": 1, "name": "Ada"}, {"id": 2, "name": "Bob"}, {"id": 3, "name": "Lin"}]})
     );
     let via_typed: serde_json::Value = lon::LonCodec::new().decode(source).unwrap();
     assert_eq!(via_value, via_typed);

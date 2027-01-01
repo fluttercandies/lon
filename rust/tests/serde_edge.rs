@@ -148,6 +148,10 @@ fn nested_struct_vectors_hit_nested_table_cells() {
                     s: "y".into(),
                     q: 1,
                 },
+                Cell {
+                    s: "z".into(),
+                    q: 3,
+                },
             ],
         },
         Row {
@@ -161,11 +165,22 @@ fn nested_struct_vectors_hit_nested_table_cells() {
                     s: "v".into(),
                     q: 5,
                 },
+                Cell {
+                    s: "u".into(),
+                    q: 6,
+                },
             ],
+        },
+        Row {
+            id: 3,
+            items: vec![],
         },
     ];
     let encoded = lon::to_string(&rows).unwrap();
-    assert_eq!(encoded, "[id items;1 [s q;x 2;\"y\" 1];2 [s q;w 4;v 5]]");
+    assert_eq!(
+        encoded,
+        "[{id items};1 [{s q};x 2;\"y\" 1;z 3];2 [{s q};w 4;v 5;u 6];3 []]"
+    );
     assert_eq!(lon::from_str::<Vec<Row>>(&encoded).unwrap(), rows);
 }
 
@@ -226,9 +241,10 @@ fn untagged_enum_selects_among_three_branches() {
 #[test]
 fn serde_decode_matches_the_codec_value_path() {
     for source in [
-        "{users:[id name;1 Ada;2 Bob]}",
+        "{users:[{id name};1 Ada;2 Bob;3 Lin]}",
         "{a:{b:[1,{c:null}]} d:[x \"y\"]}",
-        "[id payload{a{b}};1 2;3 4]",
+        "[{id payload(a(b))};1 ((2));3 ((4))]",
+        "[\n  {id name}\n  1 Ada err:timeout\n  2 Bob\n]",
         "[1,[2,[3]],{k:v}]",
         "null",
         "\"quoted token\"",

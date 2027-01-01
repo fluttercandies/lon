@@ -1,11 +1,11 @@
 {
   "versions": {
-    "lon": "1.0.0",
+    "lon": "2.0.0",
     "toon": "4.1.0",
     "yaml": "2.9.0",
     "tokenizer": "3.4.0",
     "bun": "1.3.14",
-    "dart": "Dart SDK version: 3.12.0 (stable) (Fri May 8 01:51:14 2026 -0700) on \"macos_arm64\""
+    "dart": "Dart SDK version: 3.13.7 (stable) (Thu Oct 22 14:28:57 2026 -0700) on \"macos_arm64\""
   },
   "methodology": {
     "payloadOnly": true,
@@ -30,11 +30,11 @@
       "inputJsonBytes": 548,
       "formats": {
         "lon": {
-          "bytes": 410,
+          "bytes": 422,
           "lines": 14,
           "tokens": {
-            "o200k_base": 149,
-            "cl100k_base": 155
+            "o200k_base": 156,
+            "cl100k_base": 163
           }
         },
         "json-compact": {
@@ -76,11 +76,11 @@
       "inputJsonBytes": 16538,
       "formats": {
         "lon": {
-          "bytes": 11131,
+          "bytes": 9801,
           "lines": 8,
           "tokens": {
-            "o200k_base": 3964,
-            "cl100k_base": 3892
+            "o200k_base": 3695,
+            "cl100k_base": 3670
           }
         },
         "json-compact": {
@@ -122,11 +122,11 @@
       "inputJsonBytes": 322616,
       "formats": {
         "lon": {
-          "bytes": 221651,
+          "bytes": 162125,
           "lines": 5,
           "tokens": {
-            "o200k_base": 79694,
-            "cl100k_base": 77192
+            "o200k_base": 67401,
+            "cl100k_base": 66897
           }
         },
         "json-compact": {
@@ -168,11 +168,11 @@
       "inputJsonBytes": 339702,
       "formats": {
         "lon": {
-          "bytes": 233192,
+          "bytes": 172348,
           "lines": 27,
           "tokens": {
-            "o200k_base": 83807,
-            "cl100k_base": 81239
+            "o200k_base": 71252,
+            "cl100k_base": 70730
           }
         },
         "json-compact": {
@@ -493,10 +493,10 @@
       "inputJsonBytes": 76,
       "metrics": {
         "lon": {
-          "bytes": 66,
+          "bytes": 64,
           "lines": 1,
           "tokens": {
-            "o200k_base": 25,
+            "o200k_base": 24,
             "cl100k_base": 25
           }
         },
@@ -535,7 +535,7 @@
       },
       "outputs": {
         "json-compact": "{\"code\":\"01\",\"word\":\"null\",\"date\":\"2026-08-02\",\"url\":\"https://lon.dev/docs\"}",
-        "lon": "{code:\"01\" word:\"null\" date:2026-08-02 url:\"https://lon.dev/docs\"}",
+        "lon": "{code:\"01\" word:\"null\" date:2026-08-02 url:https://lon.dev/docs}",
         "toon": "code: \"01\"\nword: \"null\"\ndate: 2026-08-02\nurl: \"https://lon.dev/docs\"",
         "yaml": "code: \"01\"\nword: \"null\"\ndate: 2026-08-02\nurl: https://lon.dev/docs",
         "json-pretty": "{\n  \"code\": \"01\",\n  \"word\": \"null\",\n  \"date\": \"2026-08-02\",\n  \"url\": \"https://lon.dev/docs\"\n}"
@@ -658,11 +658,11 @@
       "inputJsonBytes": 55,
       "metrics": {
         "lon": {
-          "bytes": 29,
+          "bytes": 41,
           "lines": 1,
           "tokens": {
-            "o200k_base": 12,
-            "cl100k_base": 12
+            "o200k_base": 19,
+            "cl100k_base": 19
           }
         },
         "json-compact": {
@@ -700,7 +700,7 @@
       },
       "outputs": {
         "json-compact": "{\"users\":[{\"id\":1,\"name\":\"Ada\"},{\"id\":2,\"name\":\"Bob\"}]}",
-        "lon": "{users:[id name;1 Ada;2 Bob]}",
+        "lon": "{users:[{id:1 name:Ada},{id:2 name:Bob}]}",
         "toon": "users[2]{id,name}:\n  1,Ada\n  2,Bob",
         "yaml": "users:\n  - id: 1\n    name: Ada\n  - id: 2\n    name: Bob",
         "json-pretty": "{\n  \"users\": [\n    {\n      \"id\": 1,\n      \"name\": \"Ada\"\n    },\n    {\n      \"id\": 2,\n      \"name\": \"Bob\"\n    }\n  ]\n}"
@@ -713,11 +713,11 @@
       "inputJsonBytes": 77,
       "metrics": {
         "lon": {
-          "bytes": 35,
+          "bytes": 37,
           "lines": 1,
           "tokens": {
-            "o200k_base": 15,
-            "cl100k_base": 15
+            "o200k_base": 16,
+            "cl100k_base": 16
           }
         },
         "json-compact": {
@@ -755,7 +755,7 @@
       },
       "outputs": {
         "json-compact": "{\"users\":[{\"id\":1,\"name\":\"Ada\"},{\"id\":2,\"name\":\"Bob\"},{\"id\":3,\"name\":\"Lin\"}]}",
-        "lon": "{users:[id name;1 Ada;2 Bob;3 Lin]}",
+        "lon": "{users:[{id name};1 Ada;2 Bob;3 Lin]}",
         "toon": "users[3]{id,name}:\n  1,Ada\n  2,Bob\n  3,Lin",
         "yaml": "users:\n  - id: 1\n    name: Ada\n  - id: 2\n    name: Bob\n  - id: 3\n    name: Lin",
         "json-pretty": "{\n  \"users\": [\n    {\n      \"id\": 1,\n      \"name\": \"Ada\"\n    },\n    {\n      \"id\": 2,\n      \"name\": \"Bob\"\n    },\n    {\n      \"id\": 3,\n      \"name\": \"Lin\"\n    }\n  ]\n}"
@@ -988,11 +988,11 @@
       "inputJsonBytes": 1038,
       "metrics": {
         "lon": {
-          "bytes": 550,
+          "bytes": 552,
           "lines": 1,
           "tokens": {
-            "o200k_base": 171,
-            "cl100k_base": 172
+            "o200k_base": 172,
+            "cl100k_base": 173
           }
         },
         "json-compact": {
@@ -1036,11 +1036,11 @@
       "inputJsonBytes": 5210,
       "metrics": {
         "lon": {
-          "bytes": 2642,
+          "bytes": 2644,
           "lines": 1,
           "tokens": {
-            "o200k_base": 814,
-            "cl100k_base": 815
+            "o200k_base": 815,
+            "cl100k_base": 816
           }
         },
         "json-compact": {
@@ -1084,11 +1084,11 @@
       "inputJsonBytes": 2866,
       "metrics": {
         "lon": {
-          "bytes": 1571,
+          "bytes": 1683,
           "lines": 1,
           "tokens": {
-            "o200k_base": 663,
-            "cl100k_base": 662
+            "o200k_base": 689,
+            "cl100k_base": 688
           }
         },
         "json-compact": {
@@ -1180,11 +1180,11 @@
       "inputJsonBytes": 3335,
       "metrics": {
         "lon": {
-          "bytes": 2915,
+          "bytes": 1425,
           "lines": 1,
           "tokens": {
-            "o200k_base": 976,
-            "cl100k_base": 926
+            "o200k_base": 664,
+            "cl100k_base": 662
           }
         },
         "json-compact": {
@@ -1228,11 +1228,11 @@
       "inputJsonBytes": 712,
       "metrics": {
         "lon": {
-          "bytes": 562,
+          "bytes": 606,
           "lines": 1,
           "tokens": {
-            "o200k_base": 148,
-            "cl100k_base": 146
+            "o200k_base": 163,
+            "cl100k_base": 160
           }
         },
         "json-compact": {
@@ -1372,11 +1372,11 @@
       "inputJsonBytes": 52952,
       "metrics": {
         "lon": {
-          "bytes": 26984,
+          "bytes": 26986,
           "lines": 1,
           "tokens": {
-            "o200k_base": 8051,
-            "cl100k_base": 8051
+            "o200k_base": 8052,
+            "cl100k_base": 8052
           }
         },
         "json-compact": {
@@ -1420,11 +1420,11 @@
       "inputJsonBytes": 57779,
       "metrics": {
         "lon": {
-          "bytes": 30010,
+          "bytes": 32420,
           "lines": 1,
           "tokens": {
-            "o200k_base": 12803,
-            "cl100k_base": 12802
+            "o200k_base": 13339,
+            "cl100k_base": 13338
           }
         },
         "json-compact": {
@@ -1516,11 +1516,11 @@
       "inputJsonBytes": 131990,
       "metrics": {
         "lon": {
-          "bytes": 115442,
+          "bytes": 53502,
           "lines": 1,
           "tokens": {
-            "o200k_base": 38438,
-            "cl100k_base": 36438
+            "o200k_base": 25607,
+            "cl100k_base": 25605
           }
         },
         "json-compact": {
@@ -1564,11 +1564,11 @@
       "inputJsonBytes": 36804,
       "metrics": {
         "lon": {
-          "bytes": 13126,
+          "bytes": 13128,
           "lines": 1,
           "tokens": {
-            "o200k_base": 8398,
-            "cl100k_base": 8398
+            "o200k_base": 8399,
+            "cl100k_base": 8399
           }
         },
         "json-compact": {

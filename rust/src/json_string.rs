@@ -30,8 +30,33 @@ pub(crate) fn parse_json_string_at(
         return Err(LonError::format_at("Expected a JSON string", offset));
     }
 
-    let mut units = Vec::new();
     let mut cursor = offset + 1;
+    // Fast path: plain unescaped ASCII string (the common case) widens in one
+    // exact-sized allocation without Vec growth reallocations.
+    let fast_start = cursor;
+    while cursor < bytes.len() {
+        let b = bytes[cursor];
+        if (0x20..0x7F).contains(&b) && b != b'"' && b != b'\\' {
+            cursor += 1;
+        } else {
+            break;
+        }
+    }
+    if bytes.get(cursor) == Some(&b'"') {
+        return Ok(ParsedString {
+            units: bytes[fast_start..cursor]
+                .iter()
+                .copied()
+                .map(u16::from)
+                .collect(),
+            next_offset: cursor + 1,
+        });
+    }
+
+    let mut units = Vec::with_capacity(cursor - fast_start + 8);
+    if cursor > fast_start {
+        units.extend(bytes[fast_start..cursor].iter().copied().map(u16::from));
+    }
     while cursor < bytes.len() {
         let byte = bytes[cursor];
         if byte == b'"' {

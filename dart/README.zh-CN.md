@@ -1,16 +1,16 @@
 <h1 align="center">LON</h1>
 
 <p align="center">
-  <a href="https://github.com/fluttercandies/lon/blob/main/spec/lon-v1.md">
+  <a href="https://github.com/fluttercandies/lon/blob/main/spec/lon-v2.md">
     <img src="https://github.com/fluttercandies/lon/raw/main/assets/lon-logo.svg" alt="LON——紧凑、无损、AI-first 的对象表示法" width="640">
   </a>
 </p>
 
 <p align="center">
-  <a href="https://pub.dev/packages/lon"><img alt="包版本 1.1.0" src="https://img.shields.io/badge/version-1.1.0-8B5CF6?style=flat-square"></a>
-  <a href="https://github.com/fluttercandies/lon/blob/main/spec/lon-v1.md"><img alt="LON 格式 v1" src="https://img.shields.io/badge/format-LON_v1-22D3EE?style=flat-square"></a>
+  <a href="https://pub.dev/packages/lon"><img alt="包版本 2.0.0" src="https://img.shields.io/badge/version-2.0.0-8B5CF6?style=flat-square"></a>
+  <a href="https://github.com/fluttercandies/lon/blob/main/spec/lon-v2.md"><img alt="LON 格式 v2" src="https://img.shields.io/badge/format-LON_v2-22D3EE?style=flat-square"></a>
   <a href="https://github.com/fluttercandies/lon/blob/main/dart/pubspec.yaml"><img alt="Dart SDK 3.3 或更高版本" src="https://img.shields.io/badge/Dart-%5E3.3.0-0175C2?style=flat-square&amp;logo=dart&amp;logoColor=white"></a>
-  <a href="https://github.com/fluttercandies/lon/blob/main/spec/lon-v1.md"><img alt="无损 JSON" src="https://img.shields.io/badge/JSON-lossless-2EA44F?style=flat-square&amp;logo=json&amp;logoColor=white"></a>
+  <a href="https://github.com/fluttercandies/lon/blob/main/spec/lon-v2.md"><img alt="无损 JSON" src="https://img.shields.io/badge/JSON-lossless-2EA44F?style=flat-square&amp;logo=json&amp;logoColor=white"></a>
   <a href="https://github.com/fluttercandies/lon/blob/main/benchmark/results/token-efficiency.md"><img alt="o200k benchmark 以 LON 为基准" src="https://img.shields.io/badge/o200k-LON_baseline-F59E0B?style=flat-square"></a>
   <a href="https://github.com/fluttercandies/lon"><img alt="GitHub 仓库" src="https://img.shields.io/badge/source-GitHub-181717?style=flat-square&amp;logo=github&amp;logoColor=white"></a>
 </p>
@@ -21,7 +21,7 @@
 
 Language Object Notation（LON，语言对象表示法）是面向 JSON 数据模型的紧凑、规范化、无损文本编码。它以 AI-first 数据交换为目标，同时不让人类或模型猜测类型、边界、schema 或被省略的结构。
 
-> 包版本：`1.1.0` · 格式版本：`LON v1` · Dart SDK：`^3.3.0`
+> 包版本：`2.0.0` · 格式版本：`LON v2` · Dart SDK：`^3.3.0`
 
 ## 为什么选择 LON
 
@@ -43,15 +43,15 @@ JSON：
 规范 LON：
 
 ```lon
-{users:[id name;1 Ada;2 Bob;3 Lin]}
+{users:[{id name};1 Ada;2 Bob;3 Lin]}
 ```
 
 载荷本身仍然自描述：
 
 - `[` 和 `]` 仍是解码后数组的边界。
-- `id name` 是可见记录 schema；第一个 `;` 结束 schema。
-- 后续每个 `;` 开始新行，行宽必须与 schema 完全一致。
-- 空格分隔字段，不再增加行圆括号或另一种分隔符。
+- `{id name}` 是花括号记录表头（通过 O(1) LL(2) 前瞻与普通对象 `{id:1}` 严格区分）。
+- 紧凑模式行间以 `;` 分隔，多行模式直接换行且省略行尾 `;`。
+- 统一嵌套对象通过圆括号分组（`addr(city zip)` → `(London W1)`），半统一行通过行尾 `k:v` 扩展附加可选字段。
 
 对于小型或非统一数据，LON 保持接近 JSON：
 
@@ -73,13 +73,14 @@ JSON：
 {name:Ada age:37 active:true}
 ```
 
-数组保留方括号。只有全部由安全裸字符串组成的数组才使用空格：
+数组保留方括号。全部由安全裸字符串、布尔值或 `null` 组成的非空数组使用单空格分隔：
 
 ```lon
 [Ada Bob Lin]
+[true false true null]
 ```
 
-其他数组保留逗号，使混合类型和嵌套边界保持明确：
+其他数组保留逗号，使数字、引号字符串、混合类型和嵌套边界保持明确：
 
 ```lon
 [1,Ada,true,null]
@@ -113,16 +114,16 @@ LON 不推断 identifier、enum、symbol、date 或自定义标量类型。例�
 
 ### 自描述表格
 
-统一记录数组可以使用：
+统一和半统一记录数组（3 行及以上且具备 2 个以上前缀叶子字段）使用：
 
 ```text
-[SCHEMA;ROW;ROW]
+[{SCHEMA};ROW;ROW;ROW]
 ```
 
-带嵌套 schema 的示例：
+带嵌套元组 schema 和行尾扩展的示例：
 
 ```lon
-[id name addr{city zip} active;1 Ada London W1 true;2 Bob Paris "75001" false]
+[{id name addr(city zip) active};1 Ada (London W1) true;2 Bob (Paris "75001") false note:vip;3 Lin (Tokyo "100") true]
 ```
 
 等价 JSON：
@@ -130,21 +131,18 @@ LON 不推断 identifier、enum、symbol、date 或自定义标量类型。例�
 ```json
 [
   {"id":1,"name":"Ada","addr":{"city":"London","zip":"W1"},"active":true},
-  {"id":2,"name":"Bob","addr":{"city":"Paris","zip":"75001"},"active":false}
+  {"id":2,"name":"Bob","addr":{"city":"Paris","zip":"75001"},"active":false,"note":"vip"},
+  {"id":3,"name":"Lin","addr":{"city":"Tokyo","zip":"100"},"active":true}
 ]
 ```
 
-Schema 和表格分别至少需要两个叶子值字段及两行。更小的记录保持普通数组形式，因为 `[id;1;2]` 和 `[id name;1 Ada]` 在没有格式说明时很容易被误认为标量数组或对象。
-
-键控对象和含有可变 object cell 形状的数组保持显式形式：
+解码器接受至少两行、至少两个叶子字段的表格（支持 `;`、换行或 `;\n` 行分隔），规范编码器在三行及以上时输出表格。键控对象保持显式形式：
 
 ```lon
 {production:{region:eu-central-1 replicas:6 debug:false} staging:{region:eu-central-1 replicas:2 debug:true}}
 ```
 
-外层方括号始终解码为数组。合法 schema 后的 `;` 会唯一选择表格语法，因为普通数组绝不使用分号作为分隔符。空格分隔 cell，后续分号分隔行，因此不需要数量、行圆括号或重复分隔符。没有声明行数时无法检测完整行被整体删除；需要防遗漏时应由传输层提供校验和或认证信封。
-
-完整语法和规范表格选择规则见 [LON v1 规范](https://github.com/fluttercandies/lon/blob/main/spec/lon-v1.md)。
+完整语法和规范表格选择规则见 [LON v2 规范](https://github.com/fluttercandies/lon/blob/main/spec/lon-v2.md)。
 
 ## 在 Dart 中使用
 
@@ -158,7 +156,7 @@ dart pub add lon
 
 ```yaml
 dependencies:
-  lon: ^1.1.0
+  lon: ^2.0.0
 ```
 
 本地开发时，将 hosted 版本约束替换为 `path: /path/to/lon/dart`。
@@ -191,7 +189,7 @@ print(decodedJson); // {"value":1e+02,"value":-0,"name":"Ada"}
 
 ```dart
 print(jsonToLon(
-  '{"users":[{"id":1,"name":"Ada"},{"id":2,"name":"Bob"}]}',
+  '{"users":[{"id":1,"name":"Ada"},{"id":2,"name":"Bob"},{"id":3,"name":"Lin"}]}',
   pretty: true,
 ));
 ```
@@ -199,9 +197,10 @@ print(jsonToLon(
 ```lon
 {
   users: [
-    id name;
-    1 Ada;
+    {id name}
+    1 Ada
     2 Bob
+    3 Lin
   ]
 }
 ```
@@ -320,10 +319,10 @@ final received = lon.decode(utf8.decode(body, allowMalformed: false));
 
 | 范围 | LON | Compact JSON | TOON | YAML | Pretty JSON |
 |---|---:|---:|---:|---:|---:|
-| 小型，14 个场景 | **149** | 193（+29.5%） | 186（+24.8%） | 202（+35.6%） | 347（+132.9%） |
-| 中型，8 个场景 | **3,964** | 5,516（+39.2%） | 5,119（+29.1%） | 7,526（+89.9%） | 9,146（+130.7%） |
-| 大型，5 个场景 | **79,694** | 107,636（+35.1%） | 104,247（+30.8%） | 134,543（+68.8%） | 168,891（+111.9%） |
-| 全部，27 个场景 | **83,807** | 113,345（+35.2%） | 109,552（+30.7%） | 142,271（+69.8%） | 178,384（+112.9%） |
+| 小型，14 个场景 | **156** | 193（+23.7%） | 186（+19.2%） | 202（+29.5%） | 347（+122.4%） |
+| 中型，8 个场景 | **3,695** | 5,516（+49.3%） | 5,119（+38.5%） | 7,526（+103.7%） | 9,146（+147.5%） |
+| 大型，5 个场景 | **67,401** | 107,636（+59.7%） | 104,247（+54.7%） | 134,543（+99.6%） | 168,891（+150.6%） |
+| 全部，27 个场景 | **71,252** | 113,345（+59.1%） | 109,552（+53.8%） | 142,271（+99.7%） | 178,384（+150.4%） |
 
 正百分比表示该格式比 LON 消耗更多 token。benchmark 不会强行让 LON 在所有极小载荷中胜出：报告完整保留平局以及 TOON 或 YAML 更小的场景。
 
@@ -348,10 +347,10 @@ Token 数不是模型理解能力评分。此 benchmark 测量载荷成本；语
 
 | 操作 | 小型 MB/s | 中型 MB/s | 大型 MB/s |
 |---|---:|---:|---:|
-| `jsonToLon` | 37 | 68 | 81 |
-| `lonToJson` | 24 | 22 | 66 |
-| `lon.decode` | 54 | 57 | 137 |
-| `lon.encode` | 31 | 36 | 86 |
+| `jsonToLon` | 42 | 79 | 87 |
+| `lonToJson` | 28 | 25 | 72 |
+| `lon.decode` | 67 | 74 | 161 |
+| `lon.encode` | 35 | 42 | 93 |
 
 吞吐量按各操作的输入规模统计（`lon.encode` 按其编码输出规模）。使用 `dart run tool/bench.dart` 复现；如需上文稳定的 AOT 数据，请使用 `dart compile exe tool/bench.dart`。
 
@@ -380,7 +379,7 @@ dart test
 
 测试套件包括：
 
-- [LON v1 一致性用例](https://github.com/fluttercandies/lon/blob/main/conformance/v1.json)
+- [LON v2 一致性用例](https://github.com/fluttercandies/lon/blob/main/conformance/v2.json)
 - 确定性生成 round-trip
 - JSONTestSuite 有效、无效和 implementation-defined 输入
 - Unicode 和 surrogate round-trip
@@ -398,8 +397,8 @@ dart test
 | `bin/lon.dart` | `lon encode` / `lon decode` / `lon check` CLI |
 | `../assets/` | 可缩放 LON 横向 Logo 与独立标识 |
 | `example/` | 可运行的包使用示例 |
-| `../spec/lon-v1.md` | 规范格式文档 |
-| `../conformance/v1.json` | 跨实现一致性 fixtures |
+| `../spec/lon-v2.md` | 规范格式文档 |
+| `../conformance/v2.json` | 跨实现一致性 fixtures |
 | `../benchmark/` | 可复现多格式 token benchmark |
 | `../.github/workflows/benchmark.yml` | 每次推送运行 benchmark 的 CI |
 | `test/` | 单元、round-trip、安全和 JSON 一致性测试 |

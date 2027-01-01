@@ -460,7 +460,7 @@ The command overwrites \`benchmark/results/token-efficiency.json\` and \`benchma
 
 ## Versions and methodology
 
-- LON ${snapshot.versions.lon}, syntax v1, canonical encoder/decoder from this repository
+- LON ${snapshot.versions.lon}, syntax v2, canonical encoder/decoder from this repository
 - TOON ${snapshot.versions.toon}, default encoder/decoder
 - YAML ${snapshot.versions.yaml}, default stringify/parse
 - Compact JSON: \`JSON.stringify\`

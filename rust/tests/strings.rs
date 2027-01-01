@@ -140,7 +140,7 @@ fn preserves_delimiter_heavy_table_schema_keys_and_cells() {
 
     let encoded = LonCodec::new().encode(&value).unwrap();
     assert!(
-        encoded.starts_with(r#"["a;b" "q\"x" "line\nkey";"#),
+        encoded.starts_with(r#"[{"a;b" "q\"x" "line\nkey"};"#),
         "{encoded}"
     );
     expect_value_and_json_round_trip(&value);
@@ -351,10 +351,10 @@ fn round_trips_grammar_conflict_keys_through_table_schemas() {
         }
         Value::Object(map)
     };
-    let value = json!([row(0), row(keys.len() as i32)]);
+    let value = json!([row(0), row(keys.len() as i32), row((keys.len() * 2) as i32),]);
 
     let encoded = LonCodec::new().encode(&value).unwrap();
-    assert!(encoded.starts_with('[') && encoded.contains(';'));
+    assert!(encoded.starts_with("[{") && encoded.contains(';'));
     expect_value_and_json_round_trip(&value);
 }
 

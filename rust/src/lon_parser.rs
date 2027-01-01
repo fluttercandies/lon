@@ -1,12 +1,20 @@
-//! Strict LON text parser producing node trees (port of `lon_parser.dart`).
+//! Strict LON v2 text parser producing node trees (port of `lon_parser.dart`).
 
 use crate::error::LonError;
 use crate::json_string::{parse_json_string_at, units_from_str};
 use crate::node::{Member, Node};
 use crate::syntax::{
-    can_use_bare_lon_key, can_use_bare_lon_string, is_ascii_lon_delimiter, is_ascii_lon_whitespace,
-    is_json_number_token, is_lon_whitespace,
+    can_use_bare_lon_key, can_use_bare_lon_string, is_ascii_bare_forbidden, is_ascii_lon_delimiter,
+    is_ascii_lon_horizontal_whitespace, is_ascii_lon_line_break, is_ascii_lon_whitespace,
+    is_json_number_token, is_lon_horizontal_whitespace, is_lon_line_break, is_lon_whitespace,
+    is_reserved_ascii_bytes,
 };
+
+enum TableSeparator {
+    Row,
+    End,
+    None,
+}
 
 pub(crate) struct LonTextParser<'a> {
     source: &'a str,
@@ -45,44 +53,183 @@ impl<'a> LonTextParser<'a> {
     }
 
     fn parse_value(&mut self, depth: usize) -> Result<Node, LonError> {
+        self.skip_whitespace();
+        self.parse_value_at_cursor(depth)
+    }
+
+    fn parse_value_at_cursor(&mut self, depth: usize) -> Result<Node, LonError> {
         if depth > self.max_depth {
             return Err(LonError::format_at(
                 format!("Maximum nesting depth of {} exceeded", self.max_depth),
                 self.pos,
             ));
         }
-        self.skip_whitespace();
-        match self.bytes.get(self.pos) {
-            Some(&b'"') => return Ok(Node::String(self.parse_quoted_string()?)),
-            Some(&b'[') => return self.parse_array(depth),
-            Some(&b'{') => return self.parse_object(depth),
+        let Some(&first) = self.bytes.get(self.pos) else {
+            return Err(LonError::format_at("Expected a LON value", self.pos));
+        };
+        match first {
+            b'"' => return Ok(Node::String(self.parse_quoted_string()?)),
+            b'[' => return self.parse_array(depth),
+            b'{' => return self.parse_object(depth),
             _ => {}
         }
 
-        let token_offset = self.pos;
-        let token = self.read_bare_token()?;
-        match token {
-            "null" => return Ok(Node::Null),
-            "true" => return Ok(Node::Bool(true)),
-            "false" => return Ok(Node::Bool(false)),
+        // Single-pass scan for bare tokens: classifies literals, numbers, and
+        // ASCII bare-string eligibility without rescanning the token.
+        let start = self.pos;
+        let bytes = self.bytes;
+        let mut pos = start;
+        let mut all_bare_safe_ascii = true;
+        while pos < bytes.len() {
+            let byte = bytes[pos];
+            if byte < 0x80 {
+                if is_ascii_lon_delimiter(byte) {
+                    break;
+                }
+                if is_ascii_bare_forbidden(byte) {
+                    all_bare_safe_ascii = false;
+                }
+                pos += 1;
+                continue;
+            }
+            let c = self.char_at(pos);
+            if is_lon_whitespace(c as u32) {
+                break;
+            }
+            all_bare_safe_ascii = false;
+            pos += c.len_utf8();
+        }
+        self.pos = pos;
+        if pos == start {
+            return Err(LonError::format_at("Expected a LON token", start));
+        }
+
+        let token = &self.source[start..pos];
+        let token_bytes = &bytes[start..pos];
+        match first {
+            b'n' if token == "null" => return Ok(Node::Null),
+            b't' if token == "true" => return Ok(Node::Bool(true)),
+            b'f' if token == "false" => return Ok(Node::Bool(false)),
+            b'-' | b'0'..=b'9' if is_json_number_token(token) => {
+                return Ok(Node::Number(token.to_string()));
+            }
             _ => {}
         }
-        if is_json_number_token(token) {
-            return Ok(Node::Number(token.to_string()));
+
+        if all_bare_safe_ascii {
+            let last = bytes[pos - 1];
+            if first == b'\''
+                || last == b'\''
+                || first == b':'
+                || last == b':'
+                || is_reserved_ascii_bytes(token_bytes)
+            {
+                return Err(LonError::format_at(
+                    "Ambiguous or invalid bare string must be quoted",
+                    start,
+                ));
+            }
+            return Ok(Node::String(
+                token_bytes.iter().copied().map(u16::from).collect(),
+            ));
         }
+
         if !can_use_bare_lon_string(token) {
             return Err(LonError::format_at(
                 "Ambiguous or invalid bare string must be quoted",
-                token_offset,
+                start,
             ));
         }
         Ok(Node::String(units_from_str(token)))
     }
 
+    /// LL(2) record-table discriminator called right after consuming `[`.
+    fn is_record_table_start(&self) -> bool {
+        let bytes = self.bytes;
+        let mut cursor = self.skip_whitespace_at(self.pos);
+        if bytes.get(cursor) != Some(&b'{') {
+            return false;
+        }
+        cursor = self.skip_whitespace_at(cursor + 1);
+        if cursor >= bytes.len() || bytes[cursor] == b'}' {
+            return false;
+        }
+
+        if bytes[cursor] == b'"' {
+            cursor += 1;
+            let mut closed = false;
+            while cursor < bytes.len() {
+                let quoted = bytes[cursor];
+                cursor += 1;
+                if quoted == b'\\' {
+                    if cursor >= bytes.len() {
+                        return false;
+                    }
+                    cursor += 1;
+                } else if quoted == b'"' {
+                    closed = true;
+                    break;
+                }
+            }
+            if !closed {
+                return false;
+            }
+        } else {
+            let key_start = cursor;
+            while cursor < bytes.len() {
+                let byte = bytes[cursor];
+                if byte == b':' {
+                    return false;
+                }
+                if byte < 0x80 {
+                    if byte == b'(' || byte == b'}' || is_ascii_lon_whitespace(byte) {
+                        break;
+                    }
+                    if matches!(byte, b'"' | b')' | b',' | b';' | b'[' | b']' | b'{') {
+                        return false;
+                    }
+                    cursor += 1;
+                    continue;
+                }
+                let c = self.char_at(cursor);
+                if is_lon_whitespace(c as u32) {
+                    break;
+                }
+                cursor += c.len_utf8();
+            }
+            if cursor == key_start {
+                return false;
+            }
+        }
+
+        cursor = self.skip_whitespace_at(cursor);
+        bytes.get(cursor).is_some_and(|&byte| byte != b':')
+    }
+
+    fn skip_whitespace_at(&self, mut pos: usize) -> usize {
+        let bytes = self.bytes;
+        while pos < bytes.len() {
+            let byte = bytes[pos];
+            if is_ascii_lon_whitespace(byte) {
+                pos += 1;
+                continue;
+            }
+            if byte < 0x80 {
+                break;
+            }
+            let c = self.char_at(pos);
+            if !is_lon_whitespace(c as u32) {
+                break;
+            }
+            pos += c.len_utf8();
+        }
+        pos
+    }
+
     fn parse_array(&mut self, depth: usize) -> Result<Node, LonError> {
         let table_offset = self.pos;
         self.pos += 1;
-        if self.has_schema_terminator(self.pos) {
+        if self.is_record_table_start() {
             return self.parse_record_table(depth, table_offset);
         }
 
@@ -145,31 +292,63 @@ impl<'a> LonTextParser<'a> {
     }
 
     fn parse_record_table(&mut self, depth: usize, table_offset: usize) -> Result<Node, LonError> {
-        let schema = self.parse_schema_header(depth, table_offset)?;
-        let mut rows = Vec::new();
         self.skip_whitespace();
-        if self.consume(b']') {
-            return Err(LonError::format_at(
-                "A table must contain at least two rows",
-                table_offset,
-            ));
+        self.expect(b'{', "Expected { to open table header")?;
+        let schema = self.parse_schema_header(depth, table_offset)?;
+
+        match self.read_table_separator()? {
+            TableSeparator::End => {
+                return Err(LonError::format_at(
+                    "A table must contain at least two rows",
+                    table_offset,
+                ));
+            }
+            TableSeparator::None => {
+                return Err(LonError::format_at(
+                    "Expected a semicolon or line break after table header",
+                    self.pos,
+                ));
+            }
+            TableSeparator::Row => {}
         }
 
+        let mut rows = Vec::new();
         loop {
             self.reserve(schema.field_count.saturating_add(1))?;
             rows.push(self.parse_schema_row(&schema, depth + 1)?);
 
-            self.skip_whitespace();
-            if self.consume(b']') {
-                if rows.len() < 2 {
+            match self.read_table_separator()? {
+                TableSeparator::End => {
+                    if rows.len() < 2 {
+                        return Err(LonError::format_at(
+                            "A table must contain at least two rows",
+                            table_offset,
+                        ));
+                    }
+                    return Ok(Node::Array(rows));
+                }
+                TableSeparator::None => {
                     return Err(LonError::format_at(
-                        "A table must contain at least two rows",
-                        table_offset,
+                        "Expected a semicolon, line break, or ] after table row",
+                        self.pos,
                     ));
                 }
-                return Ok(Node::Array(rows));
+                TableSeparator::Row => {}
             }
-            self.expect(b';', "Expected a semicolon between table rows")?;
+        }
+    }
+
+    fn read_table_separator(&mut self) -> Result<TableSeparator, LonError> {
+        self.skip_horizontal_whitespace();
+        let Some(&byte) = self.bytes.get(self.pos) else {
+            return Ok(TableSeparator::None);
+        };
+        if byte == b']' {
+            self.pos += 1;
+            return Ok(TableSeparator::End);
+        }
+        if byte == b';' {
+            self.pos += 1;
             self.skip_whitespace();
             if self.is_at_end() || self.bytes[self.pos] == b']' {
                 return Err(LonError::format_at(
@@ -177,7 +356,19 @@ impl<'a> LonTextParser<'a> {
                     self.pos,
                 ));
             }
+            return Ok(TableSeparator::Row);
         }
+        if self.is_at_line_break() {
+            self.skip_whitespace();
+            if self.consume(b']') {
+                return Ok(TableSeparator::End);
+            }
+            if self.is_at_end() {
+                return Ok(TableSeparator::None);
+            }
+            return Ok(TableSeparator::Row);
+        }
+        Ok(TableSeparator::None)
     }
 
     fn parse_schema_header(
@@ -185,7 +376,7 @@ impl<'a> LonTextParser<'a> {
         depth: usize,
         table_offset: usize,
     ) -> Result<RecordSchema, LonError> {
-        let schema = self.parse_schema_fields(b';', depth, 1, table_offset)?;
+        let schema = self.parse_schema_fields(b'}', depth, 1, table_offset)?;
         if schema.fields.is_empty() || schema.value_count < 2 {
             return Err(LonError::format_at(
                 "A table header must contain at least two value fields",
@@ -221,9 +412,18 @@ impl<'a> LonTextParser<'a> {
         while self.bytes.get(self.pos) != Some(&terminator) && !self.is_at_end() {
             self.reserve_schema_field(table_offset)?;
             let key = self.parse_schema_key()?;
-            let nested = if self.bytes.get(self.pos) == Some(&b'{') {
+            let nested = if self.bytes.get(self.pos) == Some(&b'(') {
+                let nested_offset = self.pos;
                 self.pos += 1;
-                Some(self.parse_schema_fields(b'}', table_depth, path_depth + 1, table_offset)?)
+                let sub =
+                    self.parse_schema_fields(b')', table_depth, path_depth + 1, table_offset)?;
+                if sub.fields.is_empty() {
+                    return Err(LonError::format_at(
+                        "Nested table schema cannot be empty",
+                        nested_offset,
+                    ));
+                }
+                Some(sub)
             } else {
                 None
             };
@@ -265,42 +465,116 @@ impl<'a> LonTextParser<'a> {
         Ok(units_from_str(key))
     }
 
-    fn parse_schema_row(&mut self, schema: &RecordSchema, depth: usize) -> Result<Node, LonError> {
-        let mut state = RowState { has_value: false };
-        self.parse_schema_object(schema, depth, &mut state)
-    }
-
-    fn parse_schema_object(
+    fn parse_schema_row(
         &mut self,
         schema: &RecordSchema,
-        depth: usize,
-        state: &mut RowState,
+        row_depth: usize,
     ) -> Result<Node, LonError> {
         let mut members = Vec::with_capacity(schema.fields.len());
-        for field in &schema.fields {
-            let value = match &field.nested {
-                None => {
-                    if state.has_value {
-                        if !self.skip_whitespace() {
-                            return Err(LonError::format_at(
-                                "Table fields must be separated by whitespace",
-                                self.pos,
-                            ));
-                        }
-                    } else {
-                        self.skip_whitespace();
-                    }
-                    state.has_value = true;
-                    self.parse_value(depth + 1)?
+        for (index, field) in schema.fields.iter().enumerate() {
+            if index > 0 {
+                if !self.skip_horizontal_whitespace() {
+                    return Err(LonError::format_at(
+                        "Table fields must be separated by whitespace",
+                        self.pos,
+                    ));
                 }
-                Some(nested) => self.parse_schema_object(nested, depth + 1, state)?,
+            } else {
+                self.skip_horizontal_whitespace();
+            }
+            self.ensure_same_row_value()?;
+            let value = match &field.nested {
+                None => self.parse_value_at_cursor(row_depth + 1)?,
+                Some(nested) => self.parse_nested_tuple(nested, row_depth + 1)?,
             };
             members.push(Member {
                 key: field.key.clone(),
                 value,
             });
         }
+
+        // Fast path for uniform rows (no trailing whitespace or tail extensions).
+        if matches!(
+            self.bytes.get(self.pos),
+            Some(&b';') | Some(&b']') | Some(&b'\n') | Some(&b'\r')
+        ) {
+            return Ok(Node::Object(members));
+        }
+
+        loop {
+            let had_whitespace = self.skip_horizontal_whitespace();
+            let Some(&byte) = self.bytes.get(self.pos) else {
+                break;
+            };
+            if byte == b';' || byte == b']' || self.is_at_line_break() {
+                break;
+            }
+            if !had_whitespace {
+                return Err(LonError::format_at(
+                    "Expected whitespace, semicolon, line break, or ] after table cell",
+                    self.pos,
+                ));
+            }
+            let key = self.parse_row_tail_key()?;
+            self.reserve(1)?;
+            self.skip_horizontal_whitespace();
+            self.ensure_same_row_value()?;
+            let value = self.parse_value_at_cursor(row_depth + 1)?;
+            members.push(Member { key, value });
+        }
+
         Ok(Node::Object(members))
+    }
+
+    fn parse_nested_tuple(
+        &mut self,
+        schema: &RecordSchema,
+        depth: usize,
+    ) -> Result<Node, LonError> {
+        self.expect(b'(', "Expected ( to open nested table tuple")?;
+        self.skip_horizontal_whitespace();
+        let mut members = Vec::with_capacity(schema.fields.len());
+        for (index, field) in schema.fields.iter().enumerate() {
+            if index > 0 && !self.skip_horizontal_whitespace() {
+                return Err(LonError::format_at(
+                    "Table fields must be separated by whitespace",
+                    self.pos,
+                ));
+            }
+            self.ensure_same_row_value()?;
+            let value = match &field.nested {
+                None => self.parse_value_at_cursor(depth + 1)?,
+                Some(nested) => self.parse_nested_tuple(nested, depth + 1)?,
+            };
+            members.push(Member {
+                key: field.key.clone(),
+                value,
+            });
+        }
+        self.skip_horizontal_whitespace();
+        self.expect(b')', "Expected ) to close nested table tuple")?;
+        Ok(Node::Object(members))
+    }
+
+    fn ensure_same_row_value(&self) -> Result<(), LonError> {
+        if self.is_at_end() || self.is_at_line_break() {
+            return Err(LonError::format_at("Expected a table cell value", self.pos));
+        }
+        Ok(())
+    }
+
+    fn parse_row_tail_key(&mut self) -> Result<Vec<u16>, LonError> {
+        if self.is_at_end() {
+            return Err(LonError::format_at("Expected an object key", self.pos));
+        }
+        let key = if self.bytes.get(self.pos) == Some(&b'"') {
+            self.parse_quoted_string()?
+        } else {
+            units_from_str(self.read_key_before_colon()?)
+        };
+        self.skip_horizontal_whitespace();
+        self.expect(b':', "Expected a colon after the object key")?;
+        Ok(key)
     }
 
     fn parse_object_key(&mut self) -> Result<Vec<u16>, LonError> {
@@ -339,7 +613,6 @@ impl<'a> LonTextParser<'a> {
                 pos += 1;
                 continue;
             }
-            // Non-ASCII: only Unicode whitespace ends the key early.
             let c = self.char_at(pos);
             if is_lon_whitespace(c as u32) {
                 break;
@@ -379,8 +652,6 @@ impl<'a> LonTextParser<'a> {
                 pos += 1;
                 continue;
             }
-            // Non-ASCII code points are delimiters only when they are
-            // Unicode whitespace.
             let c = self.char_at(pos);
             if is_lon_whitespace(c as u32) {
                 break;
@@ -394,47 +665,6 @@ impl<'a> LonTextParser<'a> {
         Ok(&self.source[start..pos])
     }
 
-    /// Whether the array starting at `cursor` opens with a valid schema
-    /// terminated by an unquoted top-level semicolon.
-    fn has_schema_terminator(&self, mut cursor: usize) -> bool {
-        let bytes = self.bytes;
-        let mut nested_schema_depth = 0usize;
-        while cursor < bytes.len() {
-            let code = bytes[cursor];
-            match code {
-                b'"' => {
-                    cursor += 1;
-                    while cursor < bytes.len() {
-                        let quoted = bytes[cursor];
-                        cursor += 1;
-                        if quoted == b'\\' && cursor < bytes.len() {
-                            cursor += 1;
-                        } else if quoted == b'"' {
-                            break;
-                        }
-                    }
-                }
-                b'{' => {
-                    nested_schema_depth += 1;
-                    cursor += 1;
-                }
-                b'}' => {
-                    if nested_schema_depth == 0 {
-                        return false;
-                    }
-                    nested_schema_depth -= 1;
-                    cursor += 1;
-                }
-                b';' if nested_schema_depth == 0 => return true,
-                b'(' | b')' | b',' | b':' | b'[' | b']' | b'|' if nested_schema_depth == 0 => {
-                    return false;
-                }
-                _ => cursor += 1,
-            }
-        }
-        false
-    }
-
     /// The character starting at `pos`, which must be a UTF-8 boundary holding
     /// a non-ASCII lead byte.
     fn char_at(&self, pos: usize) -> char {
@@ -444,23 +674,37 @@ impl<'a> LonTextParser<'a> {
             .expect("pos is on a UTF-8 boundary")
     }
 
+    fn is_at_line_break(&self) -> bool {
+        let Some(&byte) = self.bytes.get(self.pos) else {
+            return false;
+        };
+        if byte < 0x80 {
+            return is_ascii_lon_line_break(byte);
+        }
+        is_lon_line_break(self.char_at(self.pos) as u32)
+    }
+
     fn skip_whitespace(&mut self) -> bool {
+        let start = self.pos;
+        self.pos = self.skip_whitespace_at(start);
+        self.pos != start
+    }
+
+    fn skip_horizontal_whitespace(&mut self) -> bool {
         let start = self.pos;
         let bytes = self.bytes;
         let mut pos = self.pos;
         while pos < bytes.len() {
             let byte = bytes[pos];
-            if is_ascii_lon_whitespace(byte) {
+            if is_ascii_lon_horizontal_whitespace(byte) {
                 pos += 1;
                 continue;
             }
             if byte < 0x80 {
                 break;
             }
-            // Non-ASCII: only Unicode whitespace (for example U+2028)
-            // continues the run.
             let c = self.char_at(pos);
-            if !is_lon_whitespace(c as u32) {
+            if !is_lon_horizontal_whitespace(c as u32) {
                 break;
             }
             pos += c.len_utf8();
@@ -513,10 +757,6 @@ impl<'a> LonTextParser<'a> {
     fn is_at_end(&self) -> bool {
         self.pos >= self.bytes.len()
     }
-}
-
-struct RowState {
-    has_value: bool,
 }
 
 struct RecordSchema {

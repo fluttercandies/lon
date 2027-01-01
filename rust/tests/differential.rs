@@ -8,7 +8,7 @@
 use std::path::Path;
 use std::process::Command;
 
-use lon::{json_to_lon, lon_to_json};
+use lon::{json_to_lon, lon_to_json, LonCodec};
 
 #[test]
 fn matches_the_dart_reference_codec() {
@@ -53,10 +53,11 @@ fn matches_the_dart_reference_codec() {
         let dart_ok = case["ok"].as_bool().unwrap();
         let dart_output = case["output"].as_str();
 
-        let rust = if kind == "jsonToLon" {
-            json_to_lon(input)
-        } else {
-            lon_to_json(input)
+        let pretty = LonCodec::new().pretty(true);
+        let rust = match kind {
+            "jsonToLon" => json_to_lon(input),
+            "jsonToLonPretty" => pretty.json_to_lon(input),
+            _ => lon_to_json(input),
         };
         match (dart_ok, rust) {
             (true, Ok(rust_output)) => assert_eq!(

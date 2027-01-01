@@ -95,7 +95,7 @@ fn rejects_invalid_usage() {
 fn encodes_and_decodes_with_pretty() {
     let encoded = run_lon(
         &["encode", "--pretty"],
-        br#"{"users":[{"id":1,"name":"Ada"},{"id":2,"name":"Bob"}]}"#,
+        br#"{"users":[{"id":1,"name":"Ada"},{"id":2,"name":"Bob"},{"id":3,"name":"Lin"}]}"#,
     );
     assert_eq!(code(&encoded), 0);
     assert!(stderr(&encoded).is_empty());
@@ -104,14 +104,14 @@ fn encodes_and_decodes_with_pretty() {
     let payload = &text[..text.len() - 1];
     assert_eq!(
         payload,
-        "{\n  users: [\n    id name;\n    1 Ada;\n    2 Bob\n  ]\n}",
+        "{\n  users: [\n    {id name}\n    1 Ada\n    2 Bob\n    3 Lin\n  ]\n}",
     );
 
     let decoded = run_lon(&["decode", "--pretty"], payload.as_bytes());
     assert_eq!(code(&decoded), 0);
     assert_eq!(
         stdout(&decoded),
-        "{\n  \"users\": [\n    {\n      \"id\": 1,\n      \"name\": \"Ada\"\n    },\n    {\n      \"id\": 2,\n      \"name\": \"Bob\"\n    }\n  ]\n}\n",
+        "{\n  \"users\": [\n    {\n      \"id\": 1,\n      \"name\": \"Ada\"\n    },\n    {\n      \"id\": 2,\n      \"name\": \"Bob\"\n    },\n    {\n      \"id\": 3,\n      \"name\": \"Lin\"\n    }\n  ]\n}\n",
     );
 
     // The same document without --pretty still round-trips through --pretty.
@@ -119,7 +119,7 @@ fn encodes_and_decodes_with_pretty() {
     assert_eq!(code(&compact), 0);
     assert_eq!(
         stdout(&compact),
-        "{\"users\":[{\"id\":1,\"name\":\"Ada\"},{\"id\":2,\"name\":\"Bob\"}]}\n",
+        "{\"users\":[{\"id\":1,\"name\":\"Ada\"},{\"id\":2,\"name\":\"Bob\"},{\"id\":3,\"name\":\"Lin\"}]}\n",
     );
 }
 
@@ -135,37 +135,37 @@ fn encodes_and_decodes_files() {
     let path = std::env::temp_dir().join(format!("lon-cli-test-{}.json", std::process::id()));
     std::fs::write(
         &path,
-        b"{\"users\":[{\"id\":1,\"name\":\"Ada\"},{\"id\":2,\"name\":\"Bob\"}]}",
+        b"{\"users\":[{\"id\":1,\"name\":\"Ada\"},{\"id\":2,\"name\":\"Bob\"},{\"id\":3,\"name\":\"Lin\"}]}",
     )
     .unwrap();
 
     let encoded = run_lon(&["encode", path.to_str().unwrap()], b"");
     std::fs::remove_file(&path).unwrap();
     assert_eq!(code(&encoded), 0);
-    assert_eq!(stdout(&encoded), "{users:[id name;1 Ada;2 Bob]}\n");
+    assert_eq!(stdout(&encoded), "{users:[{id name};1 Ada;2 Bob;3 Lin]}\n");
 
-    std::fs::write(&path, b"{users:[id name;1 Ada;2 Bob]}").unwrap();
+    std::fs::write(&path, b"{users:[{id name};1 Ada;2 Bob;3 Lin]}").unwrap();
     let decoded = run_lon(&["decode", path.to_str().unwrap()], b"");
     std::fs::remove_file(&path).unwrap();
     assert_eq!(code(&decoded), 0);
     assert_eq!(
         stdout(&decoded),
-        "{\"users\":[{\"id\":1,\"name\":\"Ada\"},{\"id\":2,\"name\":\"Bob\"}]}\n",
+        "{\"users\":[{\"id\":1,\"name\":\"Ada\"},{\"id\":2,\"name\":\"Bob\"},{\"id\":3,\"name\":\"Lin\"}]}\n",
     );
 }
 
 #[test]
 fn rejects_single_row_tables_and_truncated_input_with_65() {
-    let output = run_lon(&["decode"], b"{users:[id name;1 Ada]}");
+    let output = run_lon(&["decode"], b"{users:[{id name};1 Ada]}");
     assert_eq!(code(&output), 65);
 
-    let output = run_lon(&["decode"], b"{users:[id name;1 Ada;2 Bob");
+    let output = run_lon(&["decode"], b"{users:[{id name};1 Ada;2 Bob");
     assert_eq!(code(&output), 65);
 }
 
 #[test]
 fn check_validates_lon_without_output() {
-    let source = b"{users:[id name;1 Ada;2 Bob]}";
+    let source = b"{users:[{id name};1 Ada;2 Bob;3 Lin]}";
 
     let from_stdin = run_lon(&["check"], source);
     assert_eq!(code(&from_stdin), 0);

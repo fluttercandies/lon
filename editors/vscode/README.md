@@ -1,12 +1,12 @@
 # LON for VS Code
 
-Syntax highlighting and language configuration for [LON](https://github.com/fluttercandies/lon) (Language Object Notation v1) — a compact, canonical, lossless encoding of the JSON data model.
+Syntax highlighting and language configuration for [LON](https://github.com/fluttercandies/lon) (Language Object Notation v2) — a compact, canonical, lossless encoding of the JSON data model.
 
 ## Features
 
 - `.lon` file detection
 - TextMate highlighting for structural punctuation, quoted and bare strings, numbers, `null`/`true`/`false` literals, object keys, and record-table schema headers
-- Bracket matching, auto-closing pairs, surrounding pairs, and indentation rules for `{ }` and `[ ]`
+- Bracket matching, auto-closing pairs, surrounding pairs, and indentation rules for `{ }`, `[ ]`, and `( )`
 
 LON has no comment syntax, so no comment keybindings are defined.
 

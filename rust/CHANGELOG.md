@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.0.0 - 2027-01-01
+
+Breaking format upgrade to **Language Object Notation v2** (`LON_FORMAT_VERSION = 2`, [spec/lon-v2.md](https://github.com/fluttercandies/lon/blob/main/spec/lon-v2.md)), aligned with the Dart 2.0.0 reference codec.
+
+- **Braced record-table headers & O(1) LL(2) discrimination.** Record tables now use `[{SCHEMA};ROW;ROW;ROW]` in compact mode and newline-delimited rows without trailing `;` in `--pretty` mode; the parser accepts `;`, line breaks, or `;\n` with horizontal-only intra-row whitespace.
+- **Parenthesized nested object tuples.** Uniform non-empty nested objects factor into `addr(city zip)` with matching `(London W1)` row tuples; empty `{}` nested objects stay leaf cells and empty `()` schemas are rejected.
+- **Semi-uniform record tables.** Supports common ordered prefixes with per-row trailing `key:value` extensions, keeps heterogeneous/nullable object columns as leaf cells, and applies a trailing object-leaf guardrail before row tails. Canonical encoding selects tables at `N >= 3` rows (decoders accept `N >= 2`).
+- **Lexical & array upgrades.** Allows internal `:` and `|` in bare string values (keeping ISO timestamps, URLs, URNs, and pipe tokens unquoted while keys still forbid `:`), quotes standalone `"."`, and space-separates arrays of bare strings, booleans, and `null` (`[true false null]`).
+- **Token-optimal `--pretty` mode.** Drops trailing `;` on multiline table rows and keeps compact flat nested objects (`depth >= 1`, `<= 6` members, `<= 100` UTF-8 bytes) inline while expanding root and wider/nested structures.
+- **Performance & parity.** Adds a 256-byte ASCII classification LUT, length-dispatched reserved-token checks, zero-copy borrowed `Schema<'a>` keys, exact-size ASCII string parsing, and single-pass bare-token scanning (~290 MiB/s `json_to_lon`, ~238 MiB/s `lon_to_json` on large payloads); validated against `conformance/v2.json` and Dart differential parity across compact, pretty, and decode paths.
+
 ## 0.1.0 - 2026-10-26
 
 First release of the Rust implementation of the canonical Language Object Notation v1 format.

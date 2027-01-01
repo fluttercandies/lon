@@ -5,17 +5,18 @@ import 'lon_parser.dart';
 import 'lon_writer.dart';
 
 /// The normative Language Object Notation version implemented by this package.
-const lonFormatVersion = 1;
+const lonFormatVersion = 2;
 
-/// Lossless JSON-value codec for Language Object Notation v1.
+/// Lossless JSON-value codec for Language Object Notation v2.
 ///
 /// ```dart
 /// final encoded = lon.encode({
 ///   'users': [
 ///     {'id': 1, 'name': 'Ada'},
 ///     {'id': 2, 'name': 'Bob'},
+///     {'id': 3, 'name': 'Lin'},
 ///   ],
-/// }); // {users:[id name;1 Ada;2 Bob]}
+/// }); // {users:[{id name};1 Ada;2 Bob;3 Lin]}
 /// final value = lon.decode(encoded);
 /// ```
 final class LonCodec {
@@ -28,16 +29,17 @@ final class LonCodec {
     this.maxOutputCodeUnits = 64 * 1024 * 1024,
   });
 
-  /// Enables self-describing fixed-schema record tables when encoding.
+  /// Enables self-describing record tables when encoding.
   /// Decoding accepts table syntax regardless of this flag.
   final bool useTables;
 
-  /// Renders encoded LON across lines, indented two spaces per nesting
-  /// depth: every object member, table row, and container-array element
-  /// occupies its own line between the container's brackets, while table
-  /// rows and scalar arrays stay inline. Also selects standard
-  /// two-space-indented JSON from [decodeJson]. Both outputs decode to
-  /// exactly the same values as the compact forms.
+  /// Renders encoded LON across lines, indented two spaces per nesting depth:
+  /// structured objects expand across lines while compact flat nested objects
+  /// stay inline, multiline record tables omit trailing semicolons, and
+  /// container-valued arrays place one element per line. Table rows and scalar
+  /// arrays stay inline. Also selects standard two-space-indented JSON from
+  /// [decodeJson]. Both outputs decode to exactly the same values as the
+  /// compact forms.
   final bool pretty;
 
   /// Maximum accepted or encoded container nesting depth.
@@ -135,7 +137,7 @@ final class LonCodec {
   }
 }
 
-/// Default canonical LON v1 codec.
+/// Default canonical LON v2 codec.
 const lon = LonCodec();
 
 /// Converts JSON text to canonical Language Object Notation.

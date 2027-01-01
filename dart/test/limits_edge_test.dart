@@ -6,10 +6,10 @@ void main() {
     // Table rows expand into real objects: the schema's deepest field path
     // adds to the depth of the table itself.
     test('counts expanded table schema depth against maxDepth', () {
-      // Schema a{b{c{d{x y}}} z} w has a maximum field path of 4
+      // Schema {a(b(c(d(x y))) z) w} has a maximum field path of 5
       // (a -> b -> c -> d -> x/y); the table sits at depth 0, so the
-      // deepest leaf value lands at depth 5.
-      const source = '[a{b{c{d{x y}}} z} w;0 1 2 3;4 5 6 7]';
+      // deepest leaf value lands at depth 6.
+      const source = '[{a(b(c(d(x y))) z) w};((((0 1))) 2) 3;((((4 5))) 6) 7]';
       const expected = '[{"a":{"b":{"c":{"d":{"x":0,"y":1}}},"z":2},"w":3},'
           '{"a":{"b":{"c":{"d":{"x":4,"y":5}}},"z":6},"w":7}]';
 
@@ -59,14 +59,16 @@ void main() {
       expect(flat.decode('null'), isNull);
       expect(flat.decode('[]'), isEmpty);
       expect(flat.decode('{}'), isEmpty);
-      expect(() => flat.decodeJson('[a b;1 2;3 4]'), throwsFormatException);
+      expect(() => flat.decodeJson('[{a b};1 2;3 4]'), throwsFormatException);
       expect(() => flat.decode('[[1]]'), throwsFormatException);
       expect(() => flat.decode('{a:1}'), throwsFormatException);
       expect(() => flat.encode(const [1]), throwsArgumentError);
       expect(() => flat.encode(const {'a': 1}), throwsArgumentError);
       expect(() => flat.encodeJson('[1]'), throwsFormatException);
-      // Table schema nesting counts against depth even at 0.
-      expect(() => flat.decodeJson('[a{x} b;1 2;3 4]'), throwsFormatException);
+      expect(
+        () => flat.decodeJson('[{a(x) b};(1) 2;(3) 4]'),
+        throwsFormatException,
+      );
     });
   });
 
@@ -92,7 +94,6 @@ void main() {
       expect(two.encodeJson('{"a":1,"b":2}'), '{a:1 b:2}');
       expect(
           () => two.encodeJson('{"a":1,"b":2,"c":3}'), throwsFormatException);
-      // Nested elements count too.
       const five = LonCodec(maxExpandedElements: 5);
       expect(five.encodeJson('[1,[2,[3]]]'), '[1,[2,[3]]]');
       const four = LonCodec(maxExpandedElements: 4);
@@ -112,60 +113,75 @@ void main() {
       );
     });
 
-    test('counts each table row as fieldCount + 1 expanded elements', () {
-      // [a b;...] → 3 slots per row: two rows fit in 6, the third needs 9.
+    test('counts each table row as fieldCount + 1 plus tail members', () {
+      // [{a b};...] → 3 slots per row: two rows fit in 6, the third needs 9.
       const six = LonCodec(maxExpandedElements: 6);
       expect(
-        six.decodeJson('[a b;1 2;3 4]'),
+        six.decodeJson('[{a b};1 2;3 4]'),
         '[{"a":1,"b":2},{"a":3,"b":4}]',
       );
-      expect(() => six.decodeJson('[a b;1 2;3 4;5 6]'), throwsFormatException);
+      expect(
+        () => six.decodeJson('[{a b};1 2;3 4;5 6]'),
+        throwsFormatException,
+      );
+      // Tail member adds 1 expanded element: two rows + 1 tail = 7.
+      expect(
+        () => six.decodeJson('[{a b};1 2 c:9;3 4]'),
+        throwsFormatException,
+      );
+      const seven = LonCodec(maxExpandedElements: 7);
+      expect(
+        seven.decodeJson('[{a b};1 2 c:9;3 4]'),
+        '[{"a":1,"b":2,"c":9},{"a":3,"b":4}]',
+      );
       const nine = LonCodec(maxExpandedElements: 9);
       expect(
-        nine.decodeJson('[a b;1 2;3 4;5 6]'),
+        nine.decodeJson('[{a b};1 2;3 4;5 6]'),
         '[{"a":1,"b":2},{"a":3,"b":4},{"a":5,"b":6}]',
       );
       const eight = LonCodec(maxExpandedElements: 8);
       expect(
-          () => eight.decodeJson('[a b;1 2;3 4;5 6]'), throwsFormatException);
+        () => eight.decodeJson('[{a b};1 2;3 4;5 6]'),
+        throwsFormatException,
+      );
     });
 
     test('counts schema fields against their own element budget', () {
-      // Schema fields are tracked by a separate counter bounded by the same
-      // limit: a 3-field schema already fails at budget 2 even before rows.
       const two = LonCodec(maxExpandedElements: 2);
       expect(
-          () => two.decodeJson('[a b c;1 2 3;4 5 6]'), throwsFormatException);
+        () => two.decodeJson('[{a b c};1 2 3;4 5 6]'),
+        throwsFormatException,
+      );
       const three = LonCodec(maxExpandedElements: 3);
       expect(
-          () => three.decodeJson('[a b c;1 2 3;4 5 6]'), throwsFormatException);
-      // The schema fits the field counter at 3, but each row then needs
-      // fieldCount + 1 = 4 expanded elements, so 2 rows need 8.
+        () => three.decodeJson('[{a b c};1 2 3;4 5 6]'),
+        throwsFormatException,
+      );
       const eight = LonCodec(maxExpandedElements: 8);
       expect(
-        eight.decodeJson('[a b c;1 2 3;4 5 6]'),
+        eight.decodeJson('[{a b c};1 2 3;4 5 6]'),
         '[{"a":1,"b":2,"c":3},{"a":4,"b":5,"c":6}]',
       );
       const seven = LonCodec(maxExpandedElements: 7);
       expect(
-        () => seven.decodeJson('[a b c;1 2 3;4 5 6]'),
+        () => seven.decodeJson('[{a b c};1 2 3;4 5 6]'),
         throwsFormatException,
       );
-      // Nested schema fields count recursively: a{x y} b is 4 schema fields
+      // Nested schema fields count recursively: a(x y) b is 4 schema fields
       // and 4 + 1 = 5 expanded elements per row.
       const fourFields = LonCodec(maxExpandedElements: 3);
       expect(
-        () => fourFields.decodeJson('[a{x y} b;1 2 3;4 5 6]'),
+        () => fourFields.decodeJson('[{a(x y) b};(1 2) 3;(4 5) 6]'),
         throwsFormatException,
       );
       const nestedBudget = LonCodec(maxExpandedElements: 2 * 5);
       expect(
-        nestedBudget.decodeJson('[a{x y} b;1 2 3;4 5 6]'),
+        nestedBudget.decodeJson('[{a(x y) b};(1 2) 3;(4 5) 6]'),
         '[{"a":{"x":1,"y":2},"b":3},{"a":{"x":4,"y":5},"b":6}]',
       );
       const nestedShort = LonCodec(maxExpandedElements: 2 * 5 - 1);
       expect(
-        () => nestedShort.decodeJson('[a{x y} b;1 2 3;4 5 6]'),
+        () => nestedShort.decodeJson('[{a(x y) b};(1 2) 3;(4 5) 6]'),
         throwsFormatException,
       );
     });
@@ -180,7 +196,7 @@ void main() {
       expect(zero.encode(const {}), '{}');
       expect(() => zero.decodeJson('[1]'), throwsFormatException);
       expect(() => zero.decodeJson('{a:1}'), throwsFormatException);
-      expect(() => zero.decodeJson('[a b;1 2;3 4]'), throwsFormatException);
+      expect(() => zero.decodeJson('[{a b};1 2;3 4]'), throwsFormatException);
       expect(() => zero.encode(const [1]), throwsArgumentError);
       expect(() => zero.encode(const {'a': 1}), throwsArgumentError);
       expect(() => zero.encodeJson('[1]'), throwsFormatException);
@@ -200,7 +216,6 @@ void main() {
     });
 
     test('counts input in UTF-16 code units, not characters', () {
-      // The emoji is 2 code units: 'a' + emoji = 3 units inside quotes.
       const five = LonCodec(maxInputCodeUnits: 5);
       expect(five.decode('"a😀"'), 'a😀');
       expect(() => five.decode('"ab😀"'), throwsFormatException);
@@ -212,7 +227,6 @@ void main() {
       expect(() => three.encode('Alan'), throwsFormatException);
       expect(three.decodeJson('"a"'), '"a"');
       expect(() => three.decodeJson('"ab"'), throwsFormatException);
-      // Output escaping also counts against the budget: '"\\t"' is 4 units.
       const four = LonCodec(maxOutputCodeUnits: 4);
       expect(four.decodeJson(r'"\t"'), r'"\t"');
       const tight = LonCodec(maxOutputCodeUnits: 3);

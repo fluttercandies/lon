@@ -3,23 +3,42 @@
   "name": "LON",
   "scopeName": "source.lon",
   "patterns": [
-    { "include": "#table-header" },
     { "include": "#string" },
+    { "include": "#table-header" },
+    { "include": "#key" },
     { "include": "#literal" },
     { "include": "#number" },
-    { "include": "#key" },
     { "include": "#punctuation" },
     { "include": "#bare-token" }
   ],
   "repository": {
     "table-header": {
       "name": "meta.table.header.lon",
-      "begin": "\\[(?=[^\\[\\]\\n;]*;)",
-      "end": "(?<=;)",
+      "begin": "\\{(?=\\s*(?:\"[^\"\\\\]*(?:\\\\.[^\"\\\\]*)*\"|[^\\s{}\\[\\](),:;\"'\\\\]+)(?:\"[^\"\\\\]*(?:\\\\.[^\"\\\\]*)*\"|[^:{}\\[\\];\\n\"])*\\})",
+      "beginCaptures": {
+        "0": { "name": "punctuation.definition.table.header.begin.lon" }
+      },
+      "end": "\\}",
+      "endCaptures": {
+        "0": { "name": "punctuation.definition.table.header.end.lon" }
+      },
       "patterns": [
         { "include": "#punctuation" },
-        { "include": "#string" },
-        { "include": "#bare-token" }
+        {
+          "name": "support.type.property-name.table.lon",
+          "begin": "\"",
+          "end": "\"",
+          "patterns": [
+            {
+              "name": "constant.character.escape.lon",
+              "match": "\\\\(?:[\"\\\\/bfnrt]|u[0-9A-Fa-f]{4})"
+            }
+          ]
+        },
+        {
+          "name": "support.type.property-name.table.lon",
+          "match": "[^\\s{}\\[\\](),:;\"'\\\\]+(?:'[^\\s{}\\[\\](),:;\"'\\\\]+)*"
+        }
       ]
     },
     "punctuation": {
@@ -31,6 +50,10 @@
         {
           "name": "punctuation.definition.bracket.square.lon",
           "match": "[\\[\\]]"
+        },
+        {
+          "name": "punctuation.definition.bracket.round.lon",
+          "match": "[\\(\\)]"
         },
         {
           "name": "punctuation.separator.key-value.lon",
@@ -48,11 +71,11 @@
     },
     "literal": {
       "name": "constant.language.lon",
-      "match": "(?<![^\\s{[\\]:;,])(null|true|false)(?![^\\s}\\]]:;,'])"
+      "match": "(?<![^\\s{[\\](:,;])(null|true|false)(?![^\\s}\\]),;])"
     },
     "number": {
       "name": "constant.numeric.lon",
-      "match": "(?<![^\\s{[\\]:;,])-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?(?![^\\s}\\]]:;,'])"
+      "match": "(?<![^\\s{[\\](:,;])-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?(?![^\\s}\\]),;])"
     },
     "string": {
       "name": "string.quoted.double.lon",
@@ -75,14 +98,14 @@
     },
     "key": {
       "name": "meta.structure.dictionary.key.lon",
-      "match": "[^\\s{}\\[\\]:;,\"']+(?:'[^\\s{}\\[\\]:;,\"']+)*(?=:)",
+      "match": "[^\\s{}\\[\\](),:;\"'\\\\]+(?:'[^\\s{}\\[\\](),:;\"'\\\\]+)*(?=\\s*:)",
       "captures": {
         "0": { "name": "support.type.property-name.lon" }
       }
     },
     "bare-token": {
       "name": "string.unquoted.lon",
-      "match": "[^\\s{}\\[\\]:;,\"']+(?:'[^\\s{}\\[\\]:;,\"']+)*"
+      "match": "[^\\s{}\\[\\](),;:\"'\\\\]+(?:[:']+[^\\s{}\\[\\](),;:\"'\\\\]+)*"
     }
   }
 }

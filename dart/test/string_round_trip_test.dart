@@ -115,7 +115,7 @@ void main() {
 
       final encoded = lon.encode(value);
 
-      expect(encoded, startsWith(r'["a;b" "q\"x" "line\nkey";'));
+      expect(encoded, startsWith(r'[{"a;b" "q\"x" "line\nkey"};'));
       _expectValueAndJsonRoundTrip(value);
     });
 
@@ -332,11 +332,12 @@ void main() {
       final value = <Object?>[
         record(0),
         record(keys.length),
+        record(keys.length * 2),
       ];
 
       final encoded = lon.encode(value);
 
-      expect(encoded, startsWith('['));
+      expect(encoded, startsWith('[{'));
       expect(encoded, contains(';'));
       expect(lon.decode(encoded), value);
       expect(utf8.decode(utf8.encode(encoded), allowMalformed: false), encoded);

@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'json_string.dart';
 
 // Rare-path fallbacks: exotic Unicode lowercases (e.g. U+0130 folds to `i`)
@@ -24,7 +26,42 @@ const _ambiguousLiteralTokens = <String>{
   'y',
   'n',
   '~',
+  '.',
 };
+
+// Bit flags for the 128-entry ASCII classification table.
+const int _flagHorizWs = 1 << 0; // ' ', '\t'
+const int _flagLineBreak = 1 << 1; // '\n', '\v', '\f', '\r'
+const int _flagWhitespace = _flagHorizWs | _flagLineBreak;
+const int _flagDelim = 1 << 2; // whitespace or () , ; [ ] { }
+const int _flagBareBad = 1 << 3; // control < 0x20, 0x7F, '"', '\', or delim
+
+final Uint8List _asciiFlags = _buildAsciiFlags();
+
+Uint8List _buildAsciiFlags() {
+  final table = Uint8List(128);
+  for (var code = 0; code < 128; code++) {
+    var flags = 0;
+    if (code == 0x20 || code == 0x09) {
+      flags |= _flagHorizWs | _flagDelim | _flagBareBad;
+    } else if (code >= 0x0A && code <= 0x0D) {
+      flags |= _flagLineBreak | _flagDelim | _flagBareBad;
+    } else if (code < 0x20 || code == 0x7F || code == 0x22 || code == 0x5C) {
+      flags |= _flagBareBad;
+    } else if (code == 0x28 ||
+        code == 0x29 ||
+        code == 0x2C ||
+        code == 0x3B ||
+        code == 0x5B ||
+        code == 0x5D ||
+        code == 0x7B ||
+        code == 0x7D) {
+      flags |= _flagDelim | _flagBareBad;
+    }
+    table[code] = flags;
+  }
+  return table;
+}
 
 bool isJsonNumberToken(String token) {
   final length = token.length;
@@ -85,35 +122,57 @@ bool isReservedLonToken(String token) {
           _numericLikePattern.hasMatch(token);
     }
   }
-  return _isAmbiguousAsciiLiteral(token) ||
-      _isNonFiniteAsciiLiteral(token) ||
-      _isNumericLike(token);
+  return isReservedAsciiLonToken(token);
+}
+
+/// Reserved-token check for a caller-guaranteed non-empty ASCII token.
+bool isReservedAsciiLonToken(String token) {
+  if (_isAmbiguousAsciiLiteral(token)) {
+    return true;
+  }
+  final first = token.codeUnitAt(0);
+  if (first == 0x2B || first == 0x2D || first == 0x2E) {
+    return _isNonFiniteAsciiLiteral(token) || _isNumericLike(token);
+  }
+  if (first >= 0x30 && first <= 0x39) {
+    return _isNumericLike(token);
+  }
+  if (first == 0x6E || first == 0x4E || first == 0x69 || first == 0x49) {
+    return _isNonFiniteAsciiLiteral(token);
+  }
+  return false;
 }
 
 bool canUseBareLonString(String value) =>
-    _canUseBare(value) && !isReservedLonToken(value);
+    _canUseBare(value, allowInternalColon: true) && !isReservedLonToken(value);
 
-bool canUseBareLonKey(String value) => _canUseBare(value);
+bool canUseBareLonKey(String value) =>
+    _canUseBare(value, allowInternalColon: false);
 
-bool _canUseBare(String value) {
+bool _canUseBare(String value, {required bool allowInternalColon}) {
   final length = value.length;
   if (length == 0) {
     return false;
   }
+  final flags = _asciiFlags;
+  final last = length - 1;
 
   for (var index = 0; index < length; index++) {
     final code = value.codeUnitAt(index);
-    if (code < 0x20) {
-      return false;
-    }
-    if (code <= 0x7E) {
-      if (_isForbiddenInBareAscii(code) ||
-          (code == 0x27 && (index == 0 || index == length - 1))) {
+    if (code < 0x80) {
+      if ((flags[code] & _flagBareBad) != 0) {
+        return false;
+      }
+      if (code == 0x27 && (index == 0 || index == last)) {
+        return false;
+      }
+      if (code == 0x3A &&
+          (!allowInternalColon || index == 0 || index == last)) {
         return false;
       }
       continue;
     }
-    if (code == 0x7F || code >= 0xDC00 && code <= 0xDFFF) {
+    if (code >= 0xDC00 && code <= 0xDFFF) {
       return false;
     }
     if (code >= 0xD800 && code <= 0xDBFF) {
@@ -136,61 +195,54 @@ bool _canUseBare(String value) {
   return true;
 }
 
-/// 0x20..0x7E forbidden set: space, `"`, `(`, `)`, `,`, `:`, `;`, `[`, `\`,
-/// `]`, `{`, `|`, `}`. Quotes are additionally rejected at the edges.
-bool _isForbiddenInBareAscii(int code) =>
-    code == 0x20 ||
-    code == 0x22 ||
-    code == 0x28 ||
-    code == 0x29 ||
-    code == 0x2C ||
-    code == 0x3A ||
-    code == 0x3B ||
-    code == 0x5B ||
-    code == 0x5C ||
-    code == 0x5D ||
-    code == 0x7B ||
-    code == 0x7C ||
-    code == 0x7D;
+bool isLonLineBreak(int code) {
+  if (code < 0x80) {
+    return (_asciiFlags[code] & _flagLineBreak) != 0;
+  }
+  return code == 0x85 || code == 0x2028 || code == 0x2029;
+}
+
+bool isLonHorizontalWhitespace(int code) {
+  if (code < 0x80) {
+    return (_asciiFlags[code] & _flagHorizWs) != 0;
+  }
+  return code == 0xA0 ||
+      code == 0x1680 ||
+      (code >= 0x2000 && code <= 0x200A) ||
+      code == 0x202F ||
+      code == 0x205F ||
+      code == 0x3000;
+}
 
 bool isLonWhitespace(int code) {
-  if (code > 0x20) {
-    return code == 0x85 ||
-        code == 0xA0 ||
-        code == 0x1680 ||
-        (code >= 0x2000 && code <= 0x200A) ||
-        code == 0x2028 ||
-        code == 0x2029 ||
-        code == 0x202F ||
-        code == 0x205F ||
-        code == 0x3000;
+  if (code < 0x80) {
+    return (_asciiFlags[code] & _flagWhitespace) != 0;
   }
-  return code == 0x20 || code >= 0x09 && code <= 0x0D;
+  return code == 0x85 ||
+      code == 0xA0 ||
+      code == 0x1680 ||
+      (code >= 0x2000 && code <= 0x200A) ||
+      code == 0x2028 ||
+      code == 0x2029 ||
+      code == 0x202F ||
+      code == 0x205F ||
+      code == 0x3000;
 }
 
 bool isLonTokenDelimiter(int code) {
-  if (code < 0x21) {
-    return code == 0x20 || code >= 0x09 && code <= 0x0D;
+  if (code < 0x80) {
+    return (_asciiFlags[code] & _flagDelim) != 0;
   }
-  if (code < 0x28 || code > 0x7D) {
-    return code > 0x7D && isLonWhitespace(code);
-  }
-  return code == 0x28 ||
-      code == 0x29 ||
-      code == 0x2C ||
-      code == 0x3A ||
-      code == 0x3B ||
-      code == 0x5B ||
-      code == 0x5D ||
-      code == 0x7B ||
-      code == 0x7C ||
-      code == 0x7D;
+  return isLonWhitespace(code);
 }
+
+bool isAsciiBareForbidden(int code) => (_asciiFlags[code] & _flagBareBad) != 0;
 
 bool _isAmbiguousAsciiLiteral(String token) => switch (token.length) {
       1 => _asciiLowerEquals(token, 0, 'n') ||
           _asciiLowerEquals(token, 0, 'y') ||
-          token.codeUnitAt(0) == 0x7E,
+          token.codeUnitAt(0) == 0x7E ||
+          token.codeUnitAt(0) == 0x2E,
       2 =>
         _asciiLowerEquals(token, 0, 'no') || _asciiLowerEquals(token, 0, 'on'),
       3 => _asciiLowerEquals(token, 0, 'nil') ||

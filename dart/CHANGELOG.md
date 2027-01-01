@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.0.0 - 2027-01-01
+
+Breaking format upgrade to **Language Object Notation v2** (`lonFormatVersion = 2`, [spec/lon-v2.md](https://github.com/fluttercandies/lon/blob/main/spec/lon-v2.md)).
+
+- **Braced record-table headers & O(1) LL(2) discrimination.** Record tables now use `[{SCHEMA};ROW;ROW;ROW]` in compact mode and newline-delimited rows without trailing `;` in `--pretty` mode; the parser accepts `;`, line breaks, or `;\n` with horizontal-only intra-row whitespace.
+- **Parenthesized nested object tuples.** Uniform non-empty nested objects factor into `addr(city zip)` with matching `(London W1)` row tuples; empty `{}` nested objects stay leaf cells and empty `()` schemas are rejected.
+- **Semi-uniform record tables.** Supports common ordered prefixes with per-row trailing `key:value` extensions, keeps heterogeneous/nullable object columns as leaf cells, and applies a trailing object-leaf guardrail before row tails. Canonical encoding selects tables at `N >= 3` rows (decoders accept `N >= 2`).
+- **Lexical & array upgrades.** Allows internal `:` and `|` in bare string values (keeping ISO timestamps, URLs, URNs, and pipe tokens unquoted while keys still forbid `:`), quotes standalone `"."`, and space-separates arrays of bare strings, booleans, and `null` (`[true false null]`).
+- **Token-optimal `--pretty` mode.** Drops trailing `;` on multiline table rows and keeps compact flat nested objects (`depth >= 1`, `<= 6` members, `<= 100` UTF-8 bytes) inline while expanding root and wider/nested structures.
+- **Performance & conformance.** Adds ASCII classification LUT, single-pass bare-token scanning, and zero-waste table inference (up to +31% AOT throughput over v1); validated against `conformance/v2.json` and 20,000 compact + pretty fuzz round trips.
+
 ## 1.1.0 - 2026-10-26
 
 - Add optional multi-line rendering: `LonCodec(pretty: true)` and `jsonToLon(..., pretty: true)` place each object member and table row on its own line with two-space-per-depth indentation; `LonCodec(pretty: true).decodeJson` emits standard indented JSON.
